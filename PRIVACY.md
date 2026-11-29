@@ -17,7 +17,7 @@ The mod does not look for personal data and has no use for it. It takes a name f
 - a memory call: the tool's name and a record number or short identifier, never the text or the query;
 - a subagent: the short description it was started with; with `subagentNames` on, its first 40 characters on that subagent's model steps as well;
 - those descriptions are written by the model, and the mod shows them as written, up to 120 characters: it does not check what they say;
-- a background task's report: that it ended and whether it failed;
+- a background task's report: that it ended and whether it failed; from the answer to a stop of one, the task's id alone;
 - a hook's refusal: the name of the tool it stopped, and its first line only if you turn `hookReasons` on;
 - context a hook added: that it was added, and record numbers only if you turn `hookRecords` on.
 

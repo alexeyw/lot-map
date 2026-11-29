@@ -93,6 +93,17 @@ export function taskOf(result: unknown): string | undefined {
 }
 
 /**
+ * The id of the task a stop ended, read from the answer of Claude Code's own `TaskStop` and for nothing else: the
+ * answer quotes the task's command, which never reaches the map. A task stopped this way sends no notification,
+ * so this answer is the only word that it ended.
+ */
+export function stopOf(result: unknown): string | undefined {
+  if (typeof result !== 'object' || result === null) return undefined
+  const id = (result as Record<string, unknown>).task_id
+  return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? id : undefined
+}
+
+/**
  * A background task's notification, read for the task's id and how it ended and for nothing else:
  * its summary and output never reach the map. No status: the task spoke and goes on (a monitor's event).
  */

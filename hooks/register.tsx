@@ -5,7 +5,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Entry } from '../types'
 import { background, begin, change, charge, compactionWindowOf, contextOf, finish, kept, newId, quietly, settle } from './board'
 import { stepCosts } from './cost'
-import { TASK_TOOLS, classify, clean, firstLine, keepNewest, memoryIds, setupFrom, shortModel, taskNotice, taskOf } from './map'
+import { TASK_TOOLS, classify, clean, firstLine, keepNewest, memoryIds, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import type { Setup } from './map'
 import { ZOOMS, drawPane } from './pane'
 import { terminalMap } from './terminal'
@@ -227,6 +227,9 @@ export const register: Register = (on, options) => {
         await background($, id, task)
         return ran
       }
+      // A task stopped by hand sends no notification: the stop's own answer closes its row.
+      const stopped = wasRefused || ran.isError === true || e.tool !== 'TaskStop' ? undefined : stopOf(ran.result)
+      if (stopped !== undefined) await settle($, stopped, 'ok')
       await finish($, id, wasRefused ? 'block' : ran.isError === true ? 'err' : 'ok')
       return ran
     } catch (failure) {
