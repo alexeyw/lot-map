@@ -2,6 +2,10 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.14.2 (2026-11-28)
+
+- Fixed: a background task that Claude stopped kept its row until the session ended: the list said it ran, its station stayed lit and the line of what runs now counted it. A task stopped with `TaskStop` sends no notification, and a notification was all that closed a row. The row now closes on the answer to the stop, as ended and not as a fault. From that answer the mod takes the task's id and nothing else; [PRIVACY.md](PRIVACY.md) names it. (#161)
+
 ## 0.14.1 (2026-11-22)
 
 What an outside audit of 0.14.0 found: six findings, all closed here, with the lines found beside them. None put content into a label or changed a call: five showed a command that reaches the network on Files or Shell. One thing you may notice is marked **Changed**.

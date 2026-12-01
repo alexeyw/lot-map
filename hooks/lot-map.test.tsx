@@ -4,7 +4,7 @@ import type { TestBody } from 'claude-code/testing'
 import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
-import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, taskNotice, taskOf } from './map'
+import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import { hasGlyph } from './raster'
 import { stringsFor } from './text'
 
@@ -1241,6 +1241,50 @@ test('a background task that failed leaves a fault on its station', { options: O
   const source = String((await ui.find({ type: 'Svg' }))?.props.source)
   await ui.unmount()
   expect(source.split('font-weight="700"').length - 1).toBe(1)
+})
+
+test('a task that was stopped is read from the answer of the stop, for its id alone', () => {
+  expect(stopOf({ message: 'Successfully stopped task: b1 (make)', task_id: 'b1', task_type: 'local_bash', command: 'make' })).toBe('b1')
+  expect(stopOf({ task_id: 'a b <c>' })).toBeUndefined()
+  expect(stopOf({ taskId: 'b1' })).toBeUndefined()
+  expect(stopOf('b1')).toBeUndefined()
+  expect(stopOf(undefined)).toBeUndefined()
+})
+
+test('a background task stopped by hand leaves the map at once: no notification follows a stop', { options: OWN }, async ($, on) => {
+  on('clock.now', () => ({ value: 1_000_000 }))
+  const STOPPED = (id: string): unknown => ({ message: `Successfully stopped task: ${id} (private words)`, task_id: id, task_type: 'local_bash', command: 'private words' })
+  let answer: (tool: string, e: Record<string, unknown>) => unknown = () => ({})
+  on('tool.call', (_, e) => answer(e.tool, e as never) as never)
+  const seen = async (): Promise<{ running: boolean; text: string }> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const running = (await ui.find({ type: 'Text', text: /Эмулятор/ })) !== undefined && (await ui.find({ type: 'Text', text: /идёт/ })) !== undefined
+    const text = String((await ui.find({ type: 'Svg' }))?.props.source)
+    const hasWords = (await ui.find({ type: 'Text', text: /private words/ })) !== undefined
+    await ui.unmount()
+    return { running, text: hasWords ? 'private words' : text }
+  }
+
+  answer = () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' } })
+  await $.tool.call({ tool: 'Bash', command: 'emulator -avd x', description: 'Эмулятор', run_in_background: true })
+  expect((await seen()).running).toBe(true)
+
+  // A stop of another task, a stop that failed and a server's tool that answers with the same field leave it alone.
+  answer = () => ({ result: STOPPED('other') })
+  await $.tool.call({ tool: 'TaskStop', task_id: 'other' } as never)
+  answer = () => ({ result: STOPPED('b1'), isError: true })
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' } as never)
+  answer = () => ({ result: STOPPED('b1') })
+  await $.tool.call({ tool: 'mcp__jobs__stop', task_id: 'b1' } as never)
+  expect((await seen()).running).toBe(true)
+
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' } as never)
+  const after = await seen()
+  expect(after.running).toBe(false)
+  // Nothing of the answer but the id is used: the command it quotes stays off the map.
+  expect(after.text).not.toContain('private words')
+  // A stopped task is no fault of its station: the one fault on the map is the stop that failed.
+  expect(after.text.split('font-weight="700"').length - 1).toBe(1)
 })
 
 test('a message that only looks like a task\'s notification is a message: it closes no task', { options: OWN }, async ($, on) => {
