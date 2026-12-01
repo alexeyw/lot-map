@@ -41,8 +41,9 @@
 ./register.tsx state writes: lot-map.board
 ./register.tsx state reads: lot-map.board
 ./board.ts arguments: $.session.usage{breakdown='summary'}
-./closed.ts arguments: $.store.get(not written out)
-./closed.ts arguments: $.store.set(not written out)
+./closed.ts arguments: $.store.get('offSessions')
+./closed.ts arguments: $.store.set('offSessions')
+./closed.ts arguments: $.ui.open(not written out)
 ./closed.ts arguments: $.ui.toast(not written out)
 ./pane.tsx arguments: $.store.set('mapZoom')
 ./pane.tsx arguments: $.store.set('paneMin')

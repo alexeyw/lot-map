@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Entry } from '../types'
 import { background, begin, change, charge, compactionWindowOf, contextOf, finish, kept, newId, quietly, settle } from './board'
-import { afterClose, isOff, setOff } from './closed'
+import { afterClose, openUnlessOff, setOff } from './closed'
 import { stepCosts } from './cost'
 import { TASK_TOOLS, classify, clean, firstLine, keepNewest, memoryIds, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import type { Setup } from './map'
@@ -70,9 +70,9 @@ export const register: Register = (on, options) => {
     // engine says so in the transcript. The pane is opened once a surface joins instead. If the roster cannot
     // be read, the open is tried as before. With `openAtStart` off, or with `keepClosed` in a session the person
     // turned the map off in, the pane waits for `/lot-map`.
-    if (setup.openAtStart && !(setup.keepClosed && (await isOff($)))) {
+    if (setup.openAtStart) {
       const surfaces = await quietly(() => $.session.surfaces())
-      if (surfaces === undefined || surfaces.length > 0) void quietly(() => $.ui.open(pane))
+      if (surfaces === undefined || surfaces.length > 0) openUnlessOff($, pane, setup.keepClosed)
     }
     await quietly(async () => {
       const minimized = (await $.store.get('paneMin')) === true
@@ -89,7 +89,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.attach', async ($, e, next) => {
-    if (setup.openAtStart && !(setup.keepClosed && (await isOff($)))) void quietly(() => $.ui.open(pane))
+    if (setup.openAtStart) openUnlessOff($, pane, setup.keepClosed)
     return next(e)
   })
 

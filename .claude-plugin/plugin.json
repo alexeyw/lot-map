@@ -114,7 +114,7 @@
     },
     "keepClosed": {
       "type": "boolean",
-      "title": "Keep a pane closed by hand closed for the session",
+      "title": "A pane closed by hand stays closed for the session",
       "default": false,
       "description": "On, a pane you close by hand stays closed for that session, also when you come back to it, until you type /lot-map, which then turns the map on or off. Off, the pane opens again as before."
     },

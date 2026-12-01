@@ -1,11 +1,12 @@
 // `keepClosed`: the sessions the map is turned off in, by the pane's close mark or `/lot-map off`. Off by default; with
 // the option off, nothing here is reached.
-import type { EngineInterface, PaneCloseInput } from 'claude-code'
+import type { EngineInterface, PaneCloseInput, PaneOpenArgs } from 'claude-code'
 
 import { quietly } from './board'
 
-/** Where the list is kept, in the plugin's own store: the session's id and nothing else. */
-const OFF_KEY = 'offSessions'
+// The list is kept under 'offSessions' in the plugin's own store: the session's id and nothing else. The key is written
+// out in each call so that `scripts/surface.txt` names it.
+
 /** How many sessions are remembered; the oldest is forgotten first, and opens as any session does. */
 export const OFF_KEPT = 200
 
@@ -19,18 +20,30 @@ export function idsOf(kept: unknown): string[] {
 export async function isOff($: EngineInterface): Promise<boolean> {
   const off = await quietly(async () => {
     const id = await $.session.id()
-    return idsOf(await $.store.get(OFF_KEY)).includes(id)
+    return idsOf(await $.store.get('offSessions')).includes(id)
   })
   return off === true
+}
+
+/**
+ * Opens the pane without waiting, as the mod does when a session starts or a surface joins. With `keepClosed`, whether
+ * the person turned the map off in this session is read in the same background step as the open, so the event never
+ * waits on the session's id or the store.
+ */
+export function openUnlessOff($: EngineInterface, pane: PaneOpenArgs, keepClosed: boolean): void {
+  void quietly(async () => {
+    if (keepClosed && (await isOff($))) return
+    await $.ui.open(pane)
+  })
 }
 
 /** Turns the map off, or on again, for this session alone. A failure leaves the list as it was. */
 export async function setOff($: EngineInterface, off: boolean): Promise<void> {
   await quietly(async () => {
     const id = await $.session.id()
-    const ids = idsOf(await $.store.get(OFF_KEY)).filter(one => one !== id)
+    const ids = idsOf(await $.store.get('offSessions')).filter(one => one !== id)
     if (off) ids.push(id)
-    await $.store.set(OFF_KEY, ids.slice(-OFF_KEPT))
+    await $.store.set('offSessions', ids.slice(-OFF_KEPT))
   })
 }
 

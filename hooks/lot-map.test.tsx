@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import type { Board } from '../types'
@@ -2205,11 +2205,12 @@ test('with openAtStart off the pane opens on the command alone, and the map hold
 })
 
 /** A session on the desktop with the pane's opens counted, and whether it is on show as the engine would list it. */
-function toggleSession(...[, on]: Parameters<TestBody>): { opens: () => number; shown: (isShown: boolean) => void; kept: Map<string, unknown> } {
+function toggleSession(...[, on]: Parameters<TestBody>): { opens: () => Promise<number>; shown: (isShown: boolean) => void; kept: Map<string, unknown> } {
   let opens = 0
   let isShown = false
   const kept = fakeStore(on as never)
-  on('clock.now', () => ({ value: 1_000_000 }))
+  // The pane opens in the background when a session starts or a surface joins: a count waits for that to settle.
+  const clock = mock.clock(on)
   on('command.register', () => ({ value: { command: 'lot-map' } }))
   on('session.id', () => ({ value: 's-1' }) as never)
   on('session.surfaces', () => ({ value: ['desktop'] }) as never)
@@ -2225,7 +2226,7 @@ function toggleSession(...[, on]: Parameters<TestBody>): { opens: () => number; 
   on('ui.panes', () => ({ value: isShown ? [{ id: 'lot-map', title: 'Work map', isShown: true, isFocused: false, isPlaced: true }] : [] }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.attach', (_, e) => ({ clientId: e.clientId }) as never)
-  return { opens: () => opens, shown: value => { isShown = value }, kept }
+  return { opens: async () => { await clock.settle(); return opens }, shown: value => { isShown = value }, kept }
 }
 
 const OFF_TEXT = stringsFor('en').offForSession
@@ -2235,38 +2236,38 @@ const OFF_TEXT = stringsFor('en').offForSession
 test('with keepClosed, a session turned off stays closed on a return and a restart, until /lot-map turns it on', { options: { keepClosed: true } }, async ($, on) => {
   const session = toggleSession($, on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
 
   expect((await $.command.run({ command: 'lot-map', args: 'off' } as never))?.text).toBe(OFF_TEXT)
   expect(session.kept.get('offSessions')).toEqual(['s-1'])
 
   await $.session.attach({ clientId: 'c2', surface: 'desktop' } as never)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
 
   expect((await $.command.run({ command: 'lot-map', args: '' } as never))?.text).toBe('Work map opened.')
-  expect(session.opens()).toBe(2)
+  expect(await session.opens()).toBe(2)
   expect(session.kept.get('offSessions')).toEqual([])
   await $.session.attach({ clientId: 'c3', surface: 'desktop' } as never)
-  expect(session.opens()).toBe(3)
+  expect(await session.opens()).toBe(3)
 })
 
 test('with keepClosed, /lot-map alone turns off a map on show and turns on one that is not; on and off say which', { options: { keepClosed: true } }, async ($, on) => {
   const session = toggleSession($, on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
 
   expect((await $.command.run({ command: 'lot-map', args: '' } as never))?.text).toBe(OFF_TEXT)
   expect(session.kept.get('offSessions')).toEqual(['s-1'])
   await $.session.attach({ clientId: 'c2', surface: 'desktop' } as never)
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
 
   expect((await $.command.run({ command: 'lot-map', args: 'off' } as never))?.text).toBe(OFF_TEXT)
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
   expect((await $.command.run({ command: 'lot-map', args: ' ON ' } as never))?.text).toBe('Work map opened.')
-  expect(session.opens()).toBe(2)
+  expect(await session.opens()).toBe(2)
   expect((await $.command.run({ command: 'lot-map', args: 'on' } as never))?.text).toBe('Work map opened.')
-  expect(session.opens()).toBe(3)
+  expect(await session.opens()).toBe(3)
 
   // On, but behind another pane's tab: the command brings it forward rather than turning it off.
   session.shown(false)
@@ -2274,16 +2275,35 @@ test('with keepClosed, /lot-map alone turns off a map on show and turns on one t
   expect(session.kept.get('offSessions')).toEqual([])
 })
 
+test('with keepClosed and an engine whose calls never answer, a surface still joins and a session still starts', { options: { keepClosed: true } }, async ($, on) => {
+  // The session's id, the store and the open never answer. The store answers while the session starts, since its
+  // start already waited on the store for the pane's zoom before keepClosed; the check that keepClosed adds must not.
+  const never = (() => new Promise(() => {})) as never
+  let isStoreHung = false
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('command.register', () => ({ value: { command: 'lot-map' } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }) as never)
+  for (const call of ['session.id', 'ui.open'] as const) on(call as never, never)
+  on('store.get', (() => (isStoreHung ? new Promise(() => {}) : { value: undefined })) as never)
+  on('store.set', (() => (isStoreHung ? new Promise(() => {}) : { value: undefined })) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }) as never)
+
+  expect(await $.session.start({ cwd: '/kept', surface: 'desktop', isInteractive: true })).toEqual(expect.objectContaining({ cwd: '/kept' }))
+  isStoreHung = true
+  expect(await $.session.attach({ clientId: 'c2', surface: 'desktop' } as never)).toEqual(expect.objectContaining({ clientId: 'c2' }))
+})
+
 test('without keepClosed nothing changes: /lot-map opens the pane, toggles nothing and keeps nothing', async ($, on) => {
   const session = toggleSession($, on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
   for (const args of ['', 'off', 'on']) {
     expect((await $.command.run({ command: 'lot-map', args } as never))?.text).toBe('Work map opened.')
   }
-  expect(session.opens()).toBe(4)
+  expect(await session.opens()).toBe(4)
   await $.session.attach({ clientId: 'c2', surface: 'desktop' } as never)
-  expect(session.opens()).toBe(5)
+  expect(await session.opens()).toBe(5)
   expect(session.kept.get('offSessions')).toBeUndefined()
 })
 
@@ -2299,7 +2319,7 @@ test('with keepClosed, the sessions kept off are the newest two hundred, and a s
   const session = toggleSession($, on)
   session.kept.set('offSessions', Array.from({ length: 200 }, (_, n) => `old-${n}`))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(session.opens()).toBe(1)
+  expect(await session.opens()).toBe(1)
   await $.command.run({ command: 'lot-map', args: 'off' } as never)
   const ids = session.kept.get('offSessions') as string[]
   expect(ids.length).toBe(200)
