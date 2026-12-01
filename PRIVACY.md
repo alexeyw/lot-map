@@ -2,7 +2,7 @@
 
 lot-map is a mod for Claude Code that draws a map of the work in a pane beside the chat. It runs inside Claude Code on your computer. There is no lot-map service, no account and no server: nothing the mod sees leaves your machine through it.
 
-This page describes version 0.14.2. It changes only together with the code, and the [changelog](CHANGELOG.md) says when it did.
+This page describes version 0.15.0. It changes only together with the code, and the [changelog](CHANGELOG.md) says when it did.
 
 ## What the mod is handed
 
@@ -24,6 +24,8 @@ The mod does not look for personal data and has no use for it. It takes a name f
 The mod asks for five things by itself, all environment variables, and only for the map in a terminal. `COLORFGBG`, with `terminalView` set to `picture` or `braille` and `theme` on `auto`: it holds the terminal's colour numbers, by which the map above the rows is painted light or dark. `TERM_PROGRAM` and `LC_TERMINAL`, with `terminalView` set to `picture`: they name the terminal program. In iTerm2, also one of `TERM_PROGRAM_VERSION` and `LC_TERMINAL_VERSION`: iTerm2's version, since before 3.7.8 the picture stays off. The mod keeps the two answers for the session, light or dark and whether the picture is off, and nothing else from them, and reads no other variable.
 
 With `contextWindow` set to `compaction`, it also asks Claude Code how the context divides up, at a session's first model step and again after a compaction or a change of model. The answer names the memory files, MCP tools and skills in the context; the mod takes from it only the size of the auto-compact window, a number, and holds it in its own memory for the session, not in Claude Code's state.
+
+With `keepClosed` on, it also asks Claude Code for the session's id, when a session starts, when a surface joins and when the map is turned off or on; and, when you type `/lot-map` with no word after it, for the list of its own open panes, to tell whether the map is on show. The id is kept only for a session you turn the map off in, as said below; of the list nothing is kept, and it names no pane of another plugin. It is also told when its pane is closed and by whom: you, the mod itself or an unload.
 
 ## What it keeps
 

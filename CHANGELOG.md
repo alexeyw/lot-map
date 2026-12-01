@@ -2,6 +2,11 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.15.0 (2026-12-01)
+
+- New option `keepClosed`: with `true`, a pane you close by hand stays closed for that session, also when you come back to it, in a new window and after a restart, until you type `/lot-map`. With it on, `/lot-map` alone turns the map off where it is on show and on anywhere else, `/lot-map on` and `/lot-map off` say which, and closing the pane shows a line that says how to get the map back. For this the mod hooks the close of its own pane, makes four engine calls it did not make before (the session's id, the list of panes, a close and a toast) and keeps, between sessions, the ids of the 200 newest sessions the map was turned off in, and nothing else of them; [PRIVACY.md](PRIVACY.md) names what it asks for and keeps, and `scripts/surface.txt` lists the hook and the calls. `false`, as before, stays the default, and with it none of this is reached. Suggested and contributed by coryjcombs. (#159, #160)
+- Inside: `node scripts/check-surface.mjs` passes on a checkout with CRLF line endings, as Git's `core.autocrlf` makes on Windows; it failed there on an unchanged tree. Reported by coryjcombs. (#164)
+
 ## 0.14.2 (2026-11-28)
 
 - Fixed: a background task that Claude stopped kept its row until the session ended: the list said it ran, its station stayed lit and the line of what runs now counted it. A task stopped with `TaskStop` sends no notification, and a notification was all that closed a row. The row now closes on the answer to the stop, as ended and not as a fault. From that answer the mod takes the task's id and nothing else; [PRIVACY.md](PRIVACY.md) names it. (#161)
