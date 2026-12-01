@@ -15,11 +15,16 @@ const fail = message => {
   process.exitCode = 1
 }
 
+// A checkout on Windows may have CRLF line endings (Git's `core.autocrlf`): every text is read with LF, so the check
+// says the same on both.
+const lf = text => text.replace(/\r\n/g, '\n')
+const read = url => lf(readFileSync(url, 'utf8'))
+
 // ---- 1. what the mod hooks and calls -----------------------------------------------------------------
 
 // Every file of the mod itself: all of `hooks/` but the tests.
 const SOURCES = readdirSync(new URL('../hooks/', here)).filter(name => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)).sort()
-const sourceOf = file => readFileSync(new URL(`../hooks/${file}`, here), 'utf8')
+const sourceOf = file => read(new URL(`../hooks/${file}`, here))
 
 /** Where the bracket opened at `from` closes, past strings and nested brackets. */
 function closeOf(text, from) {
@@ -78,7 +83,7 @@ function argumentsOf(files) {
   return [...lines].sort()
 }
 
-const report = execFileSync(process.env.CLAUDE ?? 'claude', ['plugin', 'validate', '.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const report = lf(execFileSync(process.env.CLAUDE ?? 'claude', ['plugin', 'validate', '.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
 const KINDS = ['hooks', 'calls', 'env writes', 'env reads', 'state writes', 'state reads']
 const surface = report
   .split('\n')
@@ -97,7 +102,7 @@ if (process.argv.includes('--write')) {
   writeFileSync(listed, surface)
   console.log('check-surface: scripts/surface.txt rewritten')
 } else {
-  const expected = readFileSync(listed, 'utf8')
+  const expected = read(listed)
   if (surface !== expected) {
     const now = new Set(surface.split('\n'))
     const before = new Set(expected.split('\n'))
@@ -117,16 +122,16 @@ if (/\b(fetch|XMLHttpRequest|WebSocket|require)\s*\(|\bimport\s*\(/.test(SOURCES
 
 // ---- 2. the defaults ---------------------------------------------------------------------------------
 
-const manifest = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', here), 'utf8'))
+const manifest = JSON.parse(read(new URL('../.claude-plugin/plugin.json', here)))
 const documented = JSON.stringify(Object.fromEntries(Object.entries(manifest.userConfig).map(([name, field]) => [name, field.default])))
-const held = /^const DEFAULTS = (\{.*\})$/m.exec(readFileSync(new URL('../hooks/principles.test.tsx', here), 'utf8'))?.[1]
+const held = /^const DEFAULTS = (\{.*\})$/m.exec(read(new URL('../hooks/principles.test.tsx', here)))?.[1]
 if (held === undefined) fail('hooks/principles.test.tsx has no `const DEFAULTS = {…}` line')
 else if (JSON.stringify(JSON.parse(held)) !== documented) fail(`the defaults in hooks/principles.test.tsx are not the manifest's. Set the line to:\nconst DEFAULTS = ${documented}`)
 
 // ---- 3. what the braille map leaves out ---------------------------------------------------------------
 
-const readme = readFileSync(new URL('../README.md', here), 'utf8')
-const leftOut = [...readFileSync(new URL('../hooks/braille.test.tsx', here), 'utf8').matchAll(/leftOut: (?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)].map(m => (m[1] ?? m[2]).replace(/\\(.)/g, '$1'))
+const readme = read(new URL('../README.md', here))
+const leftOut = [...read(new URL('../hooks/braille.test.tsx', here)).matchAll(/leftOut: (?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)].map(m => (m[1] ?? m[2]).replace(/\\(.)/g, '$1'))
 if (leftOut.length === 0) fail('hooks/braille.test.tsx names nothing the braille map leaves out')
 for (const words of leftOut) if (!readme.includes(words)) fail(`the README does not say that the braille map leaves out: ${words}`)
 // The other way: every line of the README's list is one the inventory holds.
