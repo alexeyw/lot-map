@@ -81,7 +81,17 @@ Please translate a language you speak.
 | `hooks/pane.tsx` | the pane, drawn from the board |
 | `hooks/cost.ts` | the sums of `contextCost` |
 | `hooks/text.ts` | the words, one table per language |
+| `hooks/closed.ts` | `keepClosed`: the sessions the map is turned off in |
+| `hooks/terminal.tsx` | the map above the rows in a terminal (`terminalView`), and the loop of frames that keeps it moving |
+| `hooks/scene.ts` | the drawing read back: its shapes, and where each animation stands at a moment |
+| `hooks/raster.ts` | that drawing painted to pixels |
+| `hooks/png.ts` | a painted frame packed as a PNG |
+| `hooks/font.ts` | the letters of the picture, made by `scripts/font.mjs`; not edited by hand |
+| `hooks/braille.ts` | the braille map, for a terminal that shows no pictures |
 | `hooks/lot-map.test.tsx` | the tests |
+| `hooks/principles.test.tsx` | what [PRINCIPLES.md](PRINCIPLES.md) promises, held by tests |
+| `hooks/context.test.tsx` | the tests of `contextCost` and of the context ring |
+| `hooks/terminal.test.tsx`, `hooks/braille.test.tsx` | the tests of the two terminal maps |
 | `types/index.d.ts` | the board's shape |
 | `.claude-plugin/plugin.json` | the manifest and the options |
 

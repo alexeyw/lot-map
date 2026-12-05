@@ -23,15 +23,23 @@ const read = url => lf(readFileSync(url, 'utf8'))
 // ---- 1. what the mod hooks and calls -----------------------------------------------------------------
 
 // Every file of the mod itself: all of `hooks/` but the tests.
-const SOURCES = readdirSync(new URL('../hooks/', here)).filter(name => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)).sort()
+// Read through its folders too, so that a file moved into one stays in the check.
+const SOURCES = readdirSync(new URL('../hooks/', here), { recursive: true }).map(name => String(name).replace(/\\/g, '/')).filter(name => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)).sort()
 const sourceOf = file => read(new URL(`../hooks/${file}`, here))
 
-/** Where the bracket opened at `from` closes, past strings and nested brackets. */
+/** Where the bracket opened at `from` closes, past strings, comments and nested brackets. */
 function closeOf(text, from) {
   let depth = 0
   for (let i = from; i < text.length; i++) {
     const c = text[i]
-    if (c === "'" || c === '"' || c === '`') {
+    // A comment may hold a quote or a bracket with no pair: `// the engine's own`.
+    if (c === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i)
+      i = end < 0 ? text.length : end
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      i = end < 0 ? text.length : end + 1
+    } else if (c === "'" || c === '"' || c === '`') {
       for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++
     } else if ('([{'.includes(c)) depth++
     else if (')]}'.includes(c) && --depth === 0) return i
@@ -65,7 +73,8 @@ function argumentsOf(files) {
   const lines = new Set()
   for (const file of files) {
     const text = sourceOf(file)
-    for (const call of text.matchAll(/\$\.([a-z]+\.[A-Za-z]+)\(/g)) {
+    // With a space or `?.` before the bracket as well: `$.ui.open (…)`, `$.ui.open?.(…)`.
+    for (const call of text.matchAll(/\$\.([a-z]+\.[A-Za-z]+)\s*(?:\?\.)?\s*\(/g)) {
       const open = call.index + call[0].length - 1
       const first = partsOf(text.slice(open + 1, closeOf(text, open)))[0]
       if (first === undefined) continue
@@ -117,8 +126,14 @@ if (process.argv.includes('--write')) {
 const OUTSIDE = /\$\.(fs|process|model|net|http|agent|tool|audio|session\.append|prompt)\b/
 for (const line of surface.split('\n')) if ((line.includes(' calls: ') || line.includes(' arguments: ')) && OUTSIDE.test(line)) fail(`a call that reaches outside the session: ${line}`)
 for (const line of surface.split('\n')) if (/ hooks: (prompt\.compose|session\.append|tool\.describe|tool\.check)/.test(line)) fail(`a hook that can change what the model is sent or what is allowed: ${line}`)
-if (/\b(fetch|XMLHttpRequest|WebSocket|require)\s*\(|\bimport\s*\(/.test(SOURCES.map(sourceOf).join('\n')))
-  fail('the hooks module names fetch, a socket or a dynamic import')
+const ALL = SOURCES.map(sourceOf).join('\n')
+if (/\b(fetch|XMLHttpRequest|WebSocket|EventSource|require|eval|Function)\s*\(|\bimport\s*\(|\bnew\s+(?:Function|WebSocket|EventSource|XMLHttpRequest)\b|\bsendBeacon\b/.test(ALL))
+  fail('the hooks module names fetch, a socket, eval or a dynamic import')
+// A file of the mod imports the mod's own files and the engine's types, and nothing else: no `node:fs`, no package.
+for (const from of ALL.matchAll(/^\s*(?:import|export)\b[^'"\n]*\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]/gm)) {
+  const what = from[1] ?? from[2] ?? ''
+  if (!/^\.{1,2}\//.test(what) && what !== 'claude-code') fail(`the hooks module imports ${what}`)
+}
 
 // ---- 2. the defaults ---------------------------------------------------------------------------------
 
