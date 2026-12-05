@@ -13,12 +13,20 @@ const lastTwo = (path: string): string => slashes(path).split('/').filter(Boolea
 
 const HOST = /^(?:[\p{L}\p{N}.-]+|\[[0-9a-f:.]+\])(?::\d+)?$/iu
 
+/** Schemes whose address names no host at all: the scheme is all there is to show. */
+const HOSTLESS = new Set(['mailto', 'data', 'javascript', 'tel', 'sms', 'blob', 'about', 'urn', 'magnet', 'view-source'])
+
 /**
  * Only the host: a login, a password, a path or a query never reach a label.
- * A password may hold `/`, `?` or `#` unencoded, so the first of them is not always where the host ends:
- * `user:pa/ss@host` reads as the host `host`, and an address that can be read both ways gives its scheme alone.
+ * A password may hold `/`, `?` or `#` unencoded, so the first of them is not always where the host ends. An address
+ * that can be read both ways, `name:word/…@…`, gives its scheme alone: the `@` may close a password or stand in a path
+ * or a query, and what follows it may be anything.
  */
 function hostOf(url: string): string {
+  // `word:` with no `//` after it and no port: an address with no host (`mailto:`, `data:`), or a login and a password
+  // with no scheme. One of the known hostless schemes is shown by its name; any other word may be a login and is not.
+  const hostless = /^([a-z][a-z0-9+.-]*):(?![/\\]{2})(?!\d*(?:[/?#\\]|$))/i.exec(url)?.[1]
+  if (hostless !== undefined && !/^(?:https?|wss?|ftp)$/i.test(hostless)) return HOSTLESS.has(hostless.toLowerCase()) ? hostless : ''
   // After `http:`, `https:`, `ws:`, `wss:` and `ftp:` any number of slashes, or none, comes before the host: that is
   // how a browser and `new URL` read `https:/a.example/x` and `https:a.example/x`.
   const [, special = '', other = '', rest = ''] = /^(?:(https?|wss?|ftp):[/\\]*|([a-z][a-z0-9+.-]*):\/\/)?(.*)$/is.exec(url) ?? []
@@ -29,8 +37,9 @@ function hostOf(url: string): string {
   const beyond = end < 0 ? '' : rest.slice(end)
   let host = first.split('@').pop() ?? ''
   if (!first.startsWith('[') && !first.includes('@') && first.includes(':') && beyond.includes('@')) {
-    // `name:word` before an `@` further on: a port if the word is a number, or else a login and a password.
-    host = /:\d+$/.test(first) ? '' : (rest.slice(rest.lastIndexOf('@') + 1).split(/[/?#\\]/)[0] ?? '')
+    // `name:word` before an `@` further on: a host and its port with an `@` in the path, or a login and a password
+    // with a `/` in it. Neither reading is shown.
+    host = ''
   }
   return HOST.test(host) ? host.slice(0, 40) : scheme
 }

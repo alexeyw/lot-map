@@ -348,9 +348,10 @@ test('labels never carry what was written or searched', () => {
 
 test('a password never reaches a label, even with a slash, a question mark or a hash in it', () => {
   const label = (url: string) => classify('WebFetch', { url }, SETUP).label
-  expect(label('https://user:pa/ss@host.com/x')).toBe('host.com')
-  expect(label('https://user:pa?ss@host.com')).toBe('host.com')
-  expect(label('https://user:p#w@host.com')).toBe('host.com')
+  // The mark that cuts a password short may as well begin a path or a query with an `@` in it: neither reading is shown.
+  expect(label('https://user:pa/ss@host.com/x')).toBe('https')
+  expect(label('https://user:pa?ss@host.com')).toBe('https')
+  expect(label('https://user:p#w@host.com')).toBe('https')
   expect(label('https://u:p%40ss@h.com')).toBe('h.com')
   expect(label('postgres://admin:hunter2@db.internal:5432/prod')).toBe('db.internal:5432')
   // A number after the colon may be a port or a password: neither reading is shown.
@@ -364,6 +365,34 @@ test('a password never reaches a label, even with a slash, a question mark or a 
   expect(label('https://[u:pa/ss@host.com/x')).toBe('https')
   expect(label('https://пример.рф/x')).toBe('пример.рф')
   expect(label('https://bad host/x')).toBe('https')
+})
+
+test('what follows an @ in a path, a query or an address with no host never reaches a label', () => {
+  const label = (url: string) => classify('WebFetch', { url }, SETUP).label
+  const inBrowser = (url: string) => classify('mcp__Claude_Browser__navigate', { url }, SETUP).label
+  // An empty port, a word for a port, and a password with a mark in it before a second `@`.
+  expect(label('https://example.com:/users/@private')).toBe('https')
+  expect(label('https://example.com:x/users/@private')).toBe('https')
+  expect(label('https://user:pa/ss@host.example/users/@private')).toBe('https')
+  expect(label('https://user:p?a=1@host.example/?email=alice@private.internal')).toBe('https')
+  expect(label('example.com:/users/@private')).toBe('')
+  // No host in these at all: the scheme is the name.
+  expect(label('mailto:alice@private.internal')).toBe('mailto')
+  expect(label('data:text/plain;a@private')).toBe('data')
+  expect(label('javascript:alert(1)//@private')).toBe('javascript')
+  expect(inBrowser('mailto:alice@private.internal')).toBe('mailto')
+  expect(inBrowser('about:blank')).toBe('about')
+  // An unknown word before the colon may be a login: it is not shown, and neither is what follows.
+  expect(label('alice:private@host.example/x')).toBe('')
+  expect(label('thing:a@private')).toBe('')
+  // What was read as a host before still is.
+  expect(label('https://example.com/users/@private')).toBe('example.com')
+  expect(label('https://user:word@host.example/users/@private')).toBe('host.example')
+  expect(label('localhost:3000/users/x')).toBe('localhost:3000')
+  expect(label('example.com:8080')).toBe('example.com:8080')
+  expect(label('https:/a.example/x')).toBe('a.example')
+  expect(label('https:a.example/x')).toBe('a.example')
+  expect(label('chrome://settings/x')).toBe('settings')
 })
 
 test('a Windows path is read like any other: the last two parts, memory folders, command names', () => {
@@ -1889,7 +1918,7 @@ test('an address with one slash after its scheme, or none, shows its host and ne
     expect(`${url} → ${classify('WebFetch', { url }, STRANGER).label}`).toBe(`${url} → ${host}`)
   }
   // The forms read before are read as before.
-  expect(classify('WebFetch', { url: 'https://user:pa/ss@host.com/x' }, STRANGER).label).toBe('host.com')
+  expect(classify('WebFetch', { url: 'https://user:word@host.com/x' }, STRANGER).label).toBe('host.com')
   expect(classify('WebFetch', { url: 'localhost:8080/x' }, STRANGER).label).toBe('localhost:8080')
 })
 
