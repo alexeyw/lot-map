@@ -121,7 +121,7 @@ const WRAPPERS: Record<string, { takes?: readonly string[]; skip?: number; asks?
   caffeinate: { takes: ['-t', '-w'] },
   command: { asks: ['-v', '-V'] },
   exec: { takes: ['-a'] },
-  xargs: { takes: ['-n', '-I', '-P', '-L', '-d', '-E', '-s', '-a', '-J', '-R'] },
+  xargs: { takes: ['-n', '-I', '-P', '-L', '-d', '-E', '-s', '-a', '-J', '-R', '--max-args', '--max-procs', '--max-lines', '--max-chars', '--delimiter', '--eof', '--arg-file', '--process-slot-var'] },
   watch: { takes: ['-n', '--interval'] },
 })
 /** A word that sets a variable before a command: `NAME=…`, `NAME+=…`, `NAME[i]=…`. Its value is no command and no name. */
@@ -147,6 +147,67 @@ function start(words: string[], from = 0): number {
 const GIT_TAKES = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
 const DOCKER_TAKES = new Set(['-c', '--context', '-H', '--host', '--config', '-l', '--log-level', '-f', '--file', '-p', '--project-name', '--profile', '--env-file', '--project-directory'])
 
+/**
+ * Flags of the other commands with network subcommands that take a word after them and come before the subcommand:
+ * `npm --prefix app install`, `helm --kubeconfig k install`. A flag not listed here stands alone or carries its value
+ * after `=`, as in `terraform -chdir=prod apply`.
+ */
+// No prototype, as in `NET_SUBCOMMANDS`.
+const BEFORE_SUBCOMMAND: Record<string, ReadonlySet<string>> = Object.assign(Object.create(null), {
+  npm: new Set(['--prefix', '-C', '--workspace', '-w', '--registry', '--userconfig', '--cache', '--loglevel']),
+  pnpm: new Set(['-C', '--dir', '--filter', '-F', '--prefix', '--registry', '--store-dir', '--loglevel', '--reporter']),
+  yarn: new Set(['--cwd', '--registry', '--cache-folder', '--modules-folder', '--use-yarnrc']),
+  bun: new Set(['--cwd', '--config', '-c']),
+  pip: new Set(['--cache-dir', '--python', '--log', '--proxy', '--cert', '--client-cert', '--trusted-host', '--index-url', '-i', '--extra-index-url', '--retries', '--timeout', '--exists-action']),
+  uv: new Set(['--directory', '--project', '--config-file', '--cache-dir', '--python', '-p', '--color', '--allow-insecure-host']),
+  poetry: new Set(['-C', '--directory', '-P', '--project']),
+  cargo: new Set(['--config', '-C', '-Z', '--color']),
+  go: new Set(['-C']),
+  apt: new Set(['-o', '--option', '-c', '--config-file', '-t', '--target-release']),
+  'apt-get': new Set(['-o', '--option', '-c', '--config-file', '-t', '--target-release']),
+  helm: new Set(['--kubeconfig', '--kube-context', '-n', '--namespace', '--registry-config', '--repository-config', '--repository-cache', '--kube-apiserver', '--kube-token', '--kube-as-user', '--kube-ca-file', '--burst-limit', '--qps']),
+  svn: new Set(['--username', '--password', '--config-dir', '--config-option']),
+  hg: new Set(['-R', '--repository', '--cwd', '--config', '--encoding']),
+})
+const NO_FLAGS: ReadonlySet<string> = new Set()
+
+/**
+ * The module `python -m` runs, and the words after it: past python's own flags, `-u -m pip` and `-mpip` alike. With
+ * `-c` python runs a text, and with a file's name a file: no module then.
+ */
+function pythonModule(words: string[]): [string, string[]] | undefined {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? ''
+    if (!word.startsWith('-') || word.startsWith('--')) return undefined
+    const m = /^-([A-Za-z]*?)m(.*)$/.exec(word)
+    if (m !== null && !(m[1] ?? '').includes('c')) return m[2] !== '' ? [m[2] ?? '', words.slice(i + 1)] : [words[i + 1] ?? '', words.slice(i + 2)]
+    if (word.includes('c')) return undefined
+    // `-W` and `-X` have a word of their own after them.
+    if (/^-[A-Za-z]*[WX]$/.test(word)) i++
+  }
+  return undefined
+}
+
+/**
+ * The line a shell is handed with `-c`: the first word that is no flag, once a `-c` has stood before it. The `c` may
+ * be anywhere in a group of flags (`-ce`, `-xc`), `-o` and `-O` have a word of their own after them, and `--` ends
+ * the flags. With no `-c` the first such word is a script's name, and there is no line.
+ */
+function handedLine(words: string[]): string | undefined {
+  let isLine = false
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i] ?? ''
+    if (word === '--') {
+      if (!isLine) return undefined
+    } else if (/^[-+][A-Za-z]+$/.test(word)) {
+      if (word.startsWith('-') && word.includes('c')) isLine = true
+      if (/[oO]/.test(word)) i++
+    } else if (word === '--rcfile' || word === '--init-file') i++
+    else if (!word.startsWith('-') && !word.startsWith('+')) return isLine ? unquoted(word) : undefined
+  }
+  return undefined
+}
+
 /** The words after the flags: a flag in `takes` has a word of its own after it. */
 const pastFlags = (words: string[], takes: { has(flag: string): boolean }): string[] => {
   let i = 0
@@ -167,7 +228,8 @@ function splitString(words: string[], takes: readonly string[]): string[] | unde
     const m = /^--split-string(?:=([^]*))?$/.exec(word) ?? /^-[A-Za-z0-9]*?S([^]*)$/.exec(word.startsWith('--') ? '' : word)
     if (m === null) continue
     const value = m[1] !== undefined && m[1] !== '' ? m[1] : (words[++i] ?? '')
-    return [...unquoted(value).trim().split(/\s+/).filter(w => w !== ''), ...words.slice(i + 1)]
+    // Cut as a line is: what stands in quotes inside the word stays one word.
+    return [...(unquoted(value).match(WORDS) ?? []), ...words.slice(i + 1)]
   }
   return undefined
 }
@@ -802,11 +864,7 @@ function classifyShell(command: string, description: string, setup: Setup, power
     if (!ps && depth < 3) {
       let line: string | undefined
       if (head === 'eval') line = outer.slice(1).map(unquoted).join(' ')
-      else if (SHELLS.has(head)) {
-        const at = outer.findIndex((w, i) => i > 0 && !w.startsWith('-'))
-        const flag = outer.findIndex((w, i) => i > 0 && /^-[a-z]*c$/.test(w))
-        if (flag > 0 && (at < 0 || at > flag) && outer[flag + 1] !== undefined) line = unquoted(outer[flag + 1] ?? '')
-      }
+      else if (SHELLS.has(head)) line = handedLine(outer)
       // The line handed over may hold here-documents of its own: their text is no command there either.
       if (line !== undefined) return segments(withoutHereDocuments(line).slice(0, READ), deep, true).flatMap(inner => commands(inner, deep, depth + 1))
     }
@@ -824,9 +882,12 @@ function classifyShell(command: string, description: string, setup: Setup, power
         const text = outer.slice(1).map(w => w.replace(/^-command:/i, '')).find(w => !w.startsWith('-'))
         if (isText(text)) return [outer, ...handed(unquoted(text ?? ''), true)]
       }
-      const flag = shell === 'pwsh' || shell === 'powershell' ? outer.findIndex((w, i) => i > 0 && /^-(?:c|command|commandwithargs|cwa)$/i.test(w)) : shell === 'cmd' ? outer.findIndex((w, i) => i > 0 && /^\/[ck]$/i.test(w)) : -1
-      if (flag > 0 && outer[flag + 1] !== undefined) {
-        const rest = outer.slice(flag + 1)
+      // The text may be written onto the flag: `cmd /c"…"`, `pwsh -Command:'…'`.
+      const onFlag = shell === 'pwsh' || shell === 'powershell' ? /^-(?:c|command|commandwithargs|cwa)(?::(.+))?$/is : shell === 'cmd' ? /^\/[ck](.+)?$/is : undefined
+      const flag = onFlag === undefined ? -1 : outer.findIndex((w, i) => i > 0 && onFlag.test(w))
+      const written = flag > 0 ? onFlag?.exec(outer[flag] ?? '')?.[1] : undefined
+      if (flag > 0 && (written !== undefined || outer[flag + 1] !== undefined)) {
+        const rest = written !== undefined ? [written, ...outer.slice(flag + 1)] : outer.slice(flag + 1)
         const isPs = shell !== 'cmd'
         return [outer, ...(isText(rest[0]) ? handed(unquoted(rest[0] ?? ''), isPs) : commands(own(rest, isPs), deep, depth + 1, isPs))]
       }
@@ -857,12 +918,24 @@ function classifyShell(command: string, description: string, setup: Setup, power
     let head = name(words[0])
     let rest = words.slice(1)
     if (NET_WORDS.has(head) || ((powershell || inPowerShell.has(words)) && PS_NET_WORDS.has(head.toLowerCase()))) return true
-    if (/^(?:python[\d.]*|py)$/.test(head) && rest[0] === '-m' && PY_MODULES.has(rest[1] ?? '')) [head, rest] = [rest[1] ?? '', rest.slice(2)]
-    if (head === 'uv' && rest[0] === 'pip') [head, rest] = ['pip', rest.slice(1)]
+    if (/^(?:python[\d.]*|py)$/.test(head)) {
+      const module = pythonModule(rest)
+      if (module !== undefined && PY_MODULES.has(module[0])) [head, rest] = module
+    }
     // pip3 and pip3.12 are pip.
     if (/^pip[\d.]+$/.test(head)) head = 'pip'
+    // The subcommand stands after the command's own flags: `apt-get -y install`, `npm --prefix app install`.
+    const past = (): void => {
+      if (head !== 'git' && head !== 'docker' && NET_SUBCOMMANDS[head] !== undefined) rest = pastFlags(rest, BEFORE_SUBCOMMAND[head] ?? NO_FLAGS)
+    }
+    past()
+    if (head === 'uv' && rest[0] === 'pip') {
+      head = 'pip'
+      rest = rest.slice(1)
+      past()
+    }
     // yarn with no subcommand installs.
-    if (head === 'yarn' && rest.every(w => w.startsWith('-'))) return true
+    if (head === 'yarn' && rest.length === 0) return true
     if (head === 'git') rest = pastFlags(rest, GIT_TAKES)
     if (head === 'docker') {
       rest = pastFlags(rest, DOCKER_TAKES)

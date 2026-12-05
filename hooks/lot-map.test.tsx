@@ -2125,6 +2125,32 @@ test('more commands that reach the network are known by name or by subcommand', 
   }
 })
 
+test('a network command is seen behind a flag: of the shell that runs it, of env, of cmd and pwsh, and before its own subcommand', () => {
+  const NET = [
+    // A shell's `-c` in a group of flags, after `-o` and its word, and before `--`.
+    "bash -o pipefail -c 'curl https://a.example'", "bash -ce 'curl https://a.example'", "sh -cx 'curl https://a.example'", "sh -c -- 'curl https://a.example'",
+    "bash -eo pipefail -c 'curl https://a.example'", "bash +o posix -c 'curl https://a.example'", "zsh -lc 'curl https://a.example'",
+    // What env is handed in one word keeps its own quotes.
+    `env -S 'sh -c "echo hi; curl https://a.example"'`,
+    // The text written onto the flag.
+    'cmd /c"curl https://a.example"', "pwsh -Command:'irm https://a.example'",
+    // Flags before the subcommand, with a word of their own or without.
+    'apt-get -y install curl', 'apt-get -qq update', 'apt-get -o Acquire::Retries=3 install curl', 'pip --no-cache-dir install requests', 'npm --prefix app install', 'pnpm -C app install',
+    'yarn --cwd app add foo', 'yarn --cwd app', 'uv --directory app sync', 'uv --directory app pip install requests', 'terraform -chdir=prod apply', 'helm --kubeconfig k install app .',
+    // python's own flags before `-m`, and the module written onto it.
+    'python3 -u -m pip install requests', 'python3 -mpip install requests', 'python3 -X dev -m pip install requests', 'python3 -um pip install requests',
+    // xargs' long flags.
+    'echo https://a.example | xargs --max-args 1 curl', 'echo https://a.example | xargs --max-procs 2 --max-args 1 curl',
+  ]
+  for (const c of NET) expect([c, stationOf(c)]).toEqual([c, 'web'])
+  // The same shapes with nothing that reaches the network stay where they were.
+  const HERE = [
+    "bash -o pipefail -c 'make test'", 'bash -o pipefail deploy.sh', "bash deploy.sh -c 'curl https://a.example'", 'bash -- deploy.sh', "python3 -c 'import pip'", 'python3 -u build.py install',
+    'python3 -m venv .venv', 'apt-get -y remove curl', 'npm --prefix app run build', 'npm --version', 'terraform -chdir=prod fmt', 'helm --kubeconfig k template .', 'cmd /c"dir"',
+  ]
+  for (const c of HERE) expect([c, stationOf(c)]).toEqual([c, 'shell'])
+})
+
 test('a running row is in a colour of its own, apart from the colour of a failed one', { options: { language: 'ru' } }, async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
   let n = 0
