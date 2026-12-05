@@ -70,8 +70,11 @@ const ms = (v: string | undefined): number => (v === undefined ? 0 : v.endsWith(
 function decode(text: string): string {
   return text.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (_, name: string) => {
     const lower = name.toLowerCase()
-    if (lower.startsWith('#x')) return String.fromCodePoint(Number.parseInt(lower.slice(2), 16))
-    if (lower.startsWith('#')) return String.fromCodePoint(Number.parseInt(lower.slice(1), 10))
+    // A number that names no character is left out: `String.fromCodePoint` throws on one past U+10FFFF.
+    if (lower.startsWith('#')) {
+      const point = lower.startsWith('#x') ? Number.parseInt(lower.slice(2), 16) : Number.parseInt(lower.slice(1), 10)
+      return point <= 0x10ffff ? String.fromCodePoint(point) : ''
+    }
     return ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" } as Record<string, string>)[lower] ?? ''
   })
 }

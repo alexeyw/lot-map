@@ -798,11 +798,14 @@ const named = (name: string, command: string): boolean => {
 }
 
 /** The name a memory command goes by: its own, or the word after it when the person listed that word as a subcommand. */
-function memoryLabel(words: string[], setup: Setup): string {
+function memoryLabel(words: string[], setup: Setup, anyCase = false): string {
   const head = base(words[0])
-  if (!setup.memoryCommands.includes(head)) return stem(base(RUNNERS.has(head) && words[1] ? words[1] : words[0]))
+  // PowerShell does not tell cases apart: `Recall` is the `recall` of `memoryCommands`, and `Search` its `search`.
+  const isListed = anyCase ? setup.memoryCommands.some(c => c.toLowerCase() === head.toLowerCase()) : setup.memoryCommands.includes(head)
+  if (!isListed) return stem(base(RUNNERS.has(head) && words[1] ? words[1] : words[0]))
   const sub = words[1] ?? ''
-  return setup.memorySubcommands.has(sub) ? sub : head
+  if (setup.memorySubcommands.has(sub)) return sub
+  return anyCase && setup.memorySubcommands.has(sub.toLowerCase()) ? sub.toLowerCase() : head
 }
 
 /** The line of a shell tool. `powershell` adds PowerShell's own command names and reads every name in lower case. */
@@ -984,10 +987,12 @@ function classifyShell(command: string, description: string, setup: Setup, power
     followed = 0
     return segments(read, true, !powershell, powershell).map(words => own(words)).flatMap(words => commands(words, true)).some(words => !left(words) && isNet(words))
   }
+  // A name the person wrote in an option, as `name` reads a command's: in lower case on a PowerShell line.
+  const written = (command: string): string => (powershell ? command.toLowerCase() : command)
   const isMemory = (words: string[]): boolean => {
     const head = name(words[0])
-    const script = RUNNERS.has(head) && words[1] ? base(words[1]) : ''
-    return setup.memoryCommands.some(c => named(head, c) || named(script, c))
+    const script = RUNNERS.has(head) && words[1] ? name(words[1]) : ''
+    return setup.memoryCommands.some(c => named(head, written(c)) || named(script, written(c)))
   }
   const remembered = run.find(isMemory)
   if (remembered !== undefined) {
@@ -995,15 +1000,15 @@ function classifyShell(command: string, description: string, setup: Setup, power
     // the network takes the line to Network, as it does for a command of `commandStations`: `recall x; curl y` sends
     // something out, and Memory would say it did not.
     if (run.some(words => !isMemory(words) && isNet(words)) || reaches(isMemory)) return { station: 'web', label }
-    return { station: 'memory', label: memoryLabel(remembered, setup) }
+    return { station: 'memory', label: memoryLabel(remembered, setup, powershell) }
   }
   // The station the person put a command on, by the rule `memoryCommands` goes by: found wherever a command is, so
   // behind `sudo`, in a line handed to `bash -c` and in a container as well. Memory was asked first, so it wins.
   const placed = (words: string[]): StationId | undefined => {
     const head = name(words[0])
-    const script = RUNNERS.has(head) && words[1] ? base(words[1]) : ''
+    const script = RUNNERS.has(head) && words[1] ? name(words[1]) : ''
     for (const [command, station] of setup.commandStations) {
-      if (named(head, command) || named(script, command)) return station
+      if (named(head, written(command)) || named(script, written(command))) return station
     }
     return undefined
   }
@@ -1072,7 +1077,9 @@ export function classify(tool: string, input: Record<string, unknown>, setup: Se
     case 'Agent':
       return { station: 'agents', label: str(input.description) || t.subagent }
     case 'Monitor':
-      return { station: 'shell', label: str(input.description) || tool }
+      // Named as a shell command is: by its description, or else by its command's name if that is known, or the word
+      // `shell`. The station stays Shell's.
+      return { station: 'shell', label: str(input.description) || classifyShell(str(input.command), '', setup).label }
     case 'Workflow':
       return { station: 'agents', label: t.workflow }
     case 'SendMessage':
@@ -1168,6 +1175,8 @@ export function shortModel(model: string): string {
 }
 
 export function formatMs(ms: number, t: Strings): string {
+  // A time that is no number reads as none.
+  if (!Number.isFinite(ms)) return t.ms(1)
   // Rounded before the unit is chosen, so that no part reaches the size of the next unit: never `1 min 60 s`.
   const tenths = Math.round(ms / 100)
   const seconds = Math.round(ms / 1000)
@@ -1184,7 +1193,8 @@ export function formatMs(ms: number, t: Strings): string {
  * mark, and short, so that it fits a row's time column and a station's count line.
  */
 export function formatTokens(tokens: number): string {
-  const n = Math.max(0, Math.round(tokens))
+  // A count that is no number reads as none.
+  const n = Number.isFinite(tokens) ? Math.max(0, Math.round(tokens)) : 0
   if (n < 1000) return String(n)
   const k = Math.round(n / 1000)
   return k < 1000 ? `${k}k` : `${Math.round(n / 1_000_000)}M`

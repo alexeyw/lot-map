@@ -4,7 +4,7 @@ import type { TestBody } from 'claude-code/testing'
 import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
-import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
+import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, formatTokens, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { hasGlyph } from './raster'
@@ -2177,6 +2177,34 @@ test('arithmetic that runs over lines holds no here-document, and a here-documen
   const long = `cat <<EOF\n$(true)\n${'word '.repeat(2000)}\n$(${NET})\nEOF`
   expect(stationOf(long)).toBe('shell')
   expect(stationOf(`cat <<EOF\n$(true)\nword\n$(${NET})\nEOF`)).toBe('web')
+})
+
+test('on a PowerShell line a command you named is found in any case, and a monitor is named as a shell command is', () => {
+  const named = setupFrom({ commandStations: ['MyTool=agents'], memoryCommands: ['Recall'], memorySubcommands: ['search'] })
+  const ps = (command: string) => classify('PowerShell', { command }, named)
+  for (const c of ['MyTool x', 'mytool x', 'MYTOOL x']) expect([c, ps(c).station]).toEqual([c, 'agents'])
+  for (const c of ['Recall search q', 'recall Search q', 'RECALL SEARCH q']) expect([c, ps(c).station, ps(c).label]).toEqual([c, 'memory', 'search'])
+  // In Bash a name is its case, as before.
+  expect(classify('Bash', { command: 'mytool x' }, named).station).toBe('shell')
+  expect(classify('Bash', { command: 'MyTool x' }, named).station).toBe('agents')
+  expect(classify('Bash', { command: 'recall search q' }, named).station).toBe('shell')
+  // A monitor with no description: the command's name if it is known, the word `shell` if not, and never the line.
+  const monitor = (input: Record<string, unknown>) => classify('Monitor', input, SETUP)
+  expect(monitor({ description: 'Следить за сборкой', command: 'tail -f private.log' })).toEqual({ station: 'shell', label: 'Следить за сборкой' })
+  expect(monitor({ command: 'tail -f private.log' })).toEqual({ station: 'shell', label: 'tail' })
+  expect(monitor({ command: './private-script.sh --token private' })).toEqual({ station: 'shell', label: 'shell' })
+  expect(monitor({})).toEqual({ station: 'shell', label: 'shell' })
+})
+
+test('a time or a count that is no number reads as none, and a character number past the last one is left out of a drawing', () => {
+  const t = stringsFor('en')
+  for (const odd of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    expect(formatMs(odd, t)).toBe(formatMs(1, t))
+    expect(formatTokens(odd)).toBe('0')
+  }
+  for (const entity of ['&#1114112;', '&#x110000;', '&#99999999999;']) {
+    expect(parseMap(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text x="1" y="1">a${entity}b</text></svg>`).shapes.length).toBeGreaterThan(0)
+  }
 })
 
 test('a network command is seen behind a flag: of the shell that runs it, of env, of cmd and pwsh, and before its own subcommand', () => {
