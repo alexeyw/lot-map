@@ -3,7 +3,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Entry } from '../types'
-import { background, begin, change, charge, compactionWindowOf, contextOf, finish, kept, newId, quietly, settle } from './board'
+import { background, begin, change, charge, contextOf, finish, measuredWindow, kept, newId, quietly, settle } from './board'
 import { afterClose, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { stepCosts } from './cost'
@@ -164,7 +164,8 @@ export const register: Register = (on, options) => {
     if (isMain && lastModel !== e.model) {
       const before = lastModel
       lastModel = e.model
-      void quietly(() => $.store.set(modelKey, e.model))
+      // Kept cleaned, as the board keeps it: it is read back and drawn as text.
+      void quietly(() => $.store.set(modelKey, clean(e.model, 60)))
       if (before !== undefined) {
         const now = await quietly(() => $.clock.now())
         await begin($, {
@@ -191,8 +192,10 @@ export const register: Register = (on, options) => {
     } finally {
       if (isMain) {
         if (setup.contextWindow === 'compaction' && measuredFor !== e.model) {
-          measuredFor = e.model
-          compactionWindow = await compactionWindowOf($)
+          // A reading that failed is asked again at the next step; until it answers, the model's own window counts.
+          const measured = await measuredWindow($)
+          if (measured !== undefined) measuredFor = e.model
+          compactionWindow = measured?.window
         }
         const context = await contextOf($, compactionWindow)
         await finish($, id, 'ok', context.patch)
@@ -243,23 +246,28 @@ export const register: Register = (on, options) => {
     })
     // A subagent's calls fill its own context, which the engine does not report: only the main loop's are counted.
     if (id !== undefined && e.agentId === undefined) costs.called(id)
+    let ran: Awaited<ReturnType<typeof next>>
     try {
-      const ran = await next(e)
+      ran = await next(e)
+    } catch (failure) {
+      await finish($, id, 'err')
+      throw failure
+    }
+    // The answer is read apart from the call: whatever shape it came back in, a fault in reading it is the map's own
+    // and never becomes the tool's.
+    await quietly(async () => {
       const wasRefused = ran.deny !== undefined || (e.tool_use_id !== undefined && refused.delete(e.tool_use_id))
       const task = wasRefused || ran.isError === true || !TASK_TOOLS.has(e.tool) ? undefined : taskOf(ran.result)
       if (task !== undefined) {
         await background($, id, task)
-        return ran
+        return
       }
       // A task stopped by hand sends no notification: the stop's own answer closes its row.
       const stopped = wasRefused || ran.isError === true || e.tool !== 'TaskStop' ? undefined : stopOf(ran.result)
       if (stopped !== undefined) await settle($, stopped, 'ok')
       await finish($, id, wasRefused ? 'block' : ran.isError === true ? 'err' : 'ok')
-      return ran
-    } catch (failure) {
-      await finish($, id, 'err')
-      throw failure
-    }
+    })
+    return ran
   })
 
   // On a Team or Enterprise login a guard of the organisation's runs ahead of every mod and sends these five
@@ -275,7 +283,9 @@ export const register: Register = (on, options) => {
           refused.add(e.tool_use_id)
           keepNewest(refused, REFUSALS_KEPT)
         }
-        await begin($, { station: 'hooks', label: (setup.hookReasons ? firstLine(decided.deny) : '') || t.stopped(e.tool), status: 'block', startedAt })
+        // A refusal's words are read only if they are words.
+        const reason: unknown = decided.deny
+        await begin($, { station: 'hooks', label: (setup.hookReasons && typeof reason === 'string' ? firstLine(reason) : '') || t.stopped(e.tool), status: 'block', startedAt })
       } else if (decided.ask !== undefined) {
         await begin($, { station: 'hooks', label: t.askedPermission(e.tool), status: 'ok', startedAt, endedAt })
       } else if (endedAt - startedAt >= 400) {
@@ -288,7 +298,8 @@ export const register: Register = (on, options) => {
 
   // A notification delivered into a running turn starts no turn of its own; this is where it is seen.
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin !== undefined && e.origin.kind !== 'task-notification') pasted = taskNotice(e.text)
+    // A prompt that says nothing of where it comes from is not known to be a task's, and counts as a message.
+    if (e.origin?.kind !== 'task-notification') pasted = taskNotice(e.text)
     await quietly(async () => {
       if (e.origin?.kind !== 'task-notification') return
       const notice = taskNotice(e.text)

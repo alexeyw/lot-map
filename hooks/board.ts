@@ -150,9 +150,19 @@ export async function settle($: EngineInterface, task: string, status: Status): 
  * session's first model step, the first after a compaction and the first on another model, never for a drawing.
  */
 export async function compactionWindowOf($: EngineInterface): Promise<number | undefined> {
-  const context = await quietly(async () => (await $.session.usage({ breakdown: 'summary' })).context)
+  return (await measuredWindow($))?.window
+}
+
+/**
+ * The same, told apart from a reading that failed: `undefined` when the engine did not answer, so that the reading is
+ * asked again, and `{ window: undefined }` when it answered and there is no smaller window to measure against.
+ */
+export async function measuredWindow($: EngineInterface): Promise<{ window: number | undefined } | undefined> {
+  const usage = await quietly(async () => $.session.usage({ breakdown: 'summary' }))
+  if (usage === undefined) return undefined
+  const context = usage.context
   const raw = context?.breakdown?.rawMaxTokens
-  return typeof raw === 'number' && raw > 0 && raw < (context?.window ?? 0) && context?.breakdown?.isAutoCompactEnabled !== false ? raw : undefined
+  return { window: typeof raw === 'number' && raw > 0 && raw < (context?.window ?? 0) && context?.breakdown?.isAutoCompactEnabled !== false ? raw : undefined }
 }
 
 /**

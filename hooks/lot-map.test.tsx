@@ -793,6 +793,22 @@ test('a broken board never stops the tool', async ($, on) => {
   expect(ran.result).toEqual({ ok: true })
 })
 
+test('the model\'s name is kept cleaned, as it is drawn: nothing but plain text is stored between sessions', async ($, on) => {
+  const kept = fakeStore(on as never)
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000, percent: 1, tokens: 10_000 } } }) as never)
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
+  })
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: `claude\u0007-x\n${'y'.repeat(200)}`, messageCount: 1 } as never)) void _
+  const stored = String(kept.get('model:/w'))
+  expect(stored.length).toBeLessThanOrEqual(60)
+  expect(/[\u0000-\u001f]/.test(stored)).toBe(false)
+  expect(stored.startsWith('claude')).toBe(true)
+})
+
 test('what an earlier version stored is declined', { options: OWN }, async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
   on('state.get', () => ({ value: { value: { rows: 1 }, version: 1 } }))
@@ -1360,6 +1376,23 @@ test('a message that only looks like a task\'s notification is a message: it clo
   expect(await running()).toBe(true)
   await $.turn.start({ text: NOTICE('b9', 'completed'), turnId: 't2' } as never)
   expect(await running()).toBe(false)
+})
+
+test('a prompt that says nothing of where it comes from is a message too: a notification pasted into it closes no task', { options: OWN }, async ($, on) => {
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }) as never)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b9' } }) as never)
+  await $.tool.call({ tool: 'Bash', command: 'sleep 600', description: 'Ждать сборку', run_in_background: true })
+  const running = async (): Promise<boolean> => {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const found = (await ui.find({ type: 'Text', text: /Ждать сборку/ })) !== undefined && (await ui.find({ type: 'Text', text: /идёт/ })) !== undefined
+    await ui.unmount()
+    return found
+  }
+  await $.prompt.submit({ text: NOTICE('b9', 'completed') } as never)
+  await $.turn.start({ text: NOTICE('b9', 'completed'), turnId: 't1' } as never)
+  expect(await running()).toBe(true)
 })
 
 test('a typed slash command keeps a background task that is older than the rows kept, and its name is cleaned', { options: OWN }, async ($, on) => {
