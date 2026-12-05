@@ -5,6 +5,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Entry } from '../types'
 import { background, begin, change, charge, compactionWindowOf, contextOf, finish, kept, newId, quietly, settle } from './board'
 import { afterClose, openUnlessOff, setOff } from './closed'
+import type { Told } from './closed'
 import { stepCosts } from './cost'
 import { TASK_TOOLS, classify, clean, firstLine, keepNewest, memoryIds, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import type { Setup } from './map'
@@ -49,6 +50,8 @@ export const register: Register = (on, options) => {
   // The model the main loop last ran on: in this session, or else in the last session in this folder.
   // The one thing the map keeps between sessions, and only its name.
   let lastModel: string | undefined
+  // With `keepClosed`: what the person last said of the map here, until the store has kept it (`closed.ts`).
+  const told: Told = { off: undefined }
   let modelKey = 'model'
   // With `contextWindow` on `compaction`: the window, and the model it was measured for. Measuring costs a pass over the
   // context, so it waits for the step that follows a change, not for a drawing.
@@ -72,7 +75,7 @@ export const register: Register = (on, options) => {
     // turned the map off in, the pane waits for `/lot-map`.
     if (setup.openAtStart) {
       const surfaces = await quietly(() => $.session.surfaces())
-      if (surfaces === undefined || surfaces.length > 0) openUnlessOff($, pane, setup.keepClosed)
+      if (surfaces === undefined || surfaces.length > 0) openUnlessOff($, pane, setup.keepClosed, told)
     }
     await quietly(async () => {
       const minimized = (await $.store.get('paneMin')) === true
@@ -89,14 +92,14 @@ export const register: Register = (on, options) => {
   })
 
   on('session.attach', async ($, e, next) => {
-    if (setup.openAtStart) openUnlessOff($, pane, setup.keepClosed)
+    if (setup.openAtStart) openUnlessOff($, pane, setup.keepClosed, told)
     return next(e)
   })
 
   // With `keepClosed`: the person's close mark turns the map off for this session. It stays closed on a return to the
   // chat, in a new window and after a restart, until `/lot-map` turns it on. A close by the mod or an unload changes
   // nothing. The hook only looks (`closed.ts`); with the option off it is not added.
-  if (setup.keepClosed) on('ui.close', { id: PANE }, ($, e, next) => afterClose($, e, next, t.offForSession))
+  if (setup.keepClosed) on('ui.close', { id: PANE }, ($, e, next) => afterClose($, e, next, t.offForSession, told))
 
   // `/lot-map` opens the pane. With `keepClosed`, alone it turns the map off where it is on show and on anywhere else,
   // and `on` and `off` say which.
@@ -105,14 +108,14 @@ export const register: Register = (on, options) => {
       const opened = await $.ui.open(pane)
       return { text: opened.isPlaced ? t.opened : t.cannotOpen(String(opened.reason)) }
     }
-    const word = e.args.trim().toLowerCase()
+    const word = String((e.args as string | undefined) ?? '').trim().toLowerCase()
     const isShown = word === '' && ((await quietly(() => $.ui.panes())) ?? []).some(one => one.id === PANE && one.isShown)
     if (word === 'off' || isShown) {
-      await setOff($, true)
+      await setOff($, true, told)
       await quietly(() => $.ui.close({ id: PANE }))
       return { text: t.offForSession }
     }
-    await setOff($, false)
+    await setOff($, false, told)
     const opened = await $.ui.open(pane)
     return { text: opened.isPlaced ? t.opened : t.cannotOpen(String(opened.reason)) }
   })

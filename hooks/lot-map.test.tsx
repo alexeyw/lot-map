@@ -5,6 +5,8 @@ import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
+import { afterClose, isOff, openUnlessOff, setOff } from './closed'
+import type { Told } from './closed'
 import { hasGlyph } from './raster'
 import { parseMap } from './scene'
 import { stringsFor } from './text'
@@ -2400,6 +2402,81 @@ test('without keepClosed nothing changes: /lot-map opens the pane, toggles nothi
   await $.session.attach({ clientId: 'c2', surface: 'desktop' } as never)
   expect(await session.opens()).toBe(5)
   expect(session.kept.get('offSessions')).toBeUndefined()
+})
+
+// An engine for the functions of `closed.ts` alone: a session's id, a store that may fail or wait, and what was opened and said.
+function closedEngine(given: { id?: unknown; set?: 'fail' | 'wait' } = {}) {
+  const kept = new Map<string, unknown>()
+  const seen = { opened: 0, said: [] as string[], written: 0 }
+  let release = (): void => {}
+  const $ = {
+    session: { id: async () => ('id' in given ? given.id : 's-1') },
+    store: {
+      get: async (key: string) => kept.get(key),
+      set: async (key: string, value: unknown) => {
+        if (given.set === 'fail') throw new Error('refused')
+        if (given.set === 'wait') await new Promise<void>(done => { release = done })
+        seen.written++
+        kept.set(key, value)
+      },
+    },
+    ui: { open: async () => { seen.opened++; return { isPlaced: true } }, toast: async (text: string) => { seen.said.push(text) } },
+  }
+  return { $: $ as never, kept, seen, release: () => release() }
+}
+// Long enough for every step of a call that was not awaited: none of them waits on a clock.
+const settled = async (): Promise<void> => {
+  for (let i = 0; i < 50; i++) await Promise.resolve()
+}
+const BY_PERSON = { id: 'lot-map', origin: { kind: 'person' } } as never
+
+test('with keepClosed, a close that could not be kept says nothing, and a session id that is no id is not written', async () => {
+  // The store refuses: the list is as it was, and no toast says the map is off for the session.
+  const refused = closedEngine({ set: 'fail' })
+  expect(await setOff(refused.$, true)).toBe(false)
+  await afterClose(refused.$, BY_PERSON, async () => ({}), 'off')
+  await settled()
+  expect(refused.seen.said).toEqual([])
+  // The store keeps it: the toast is said once.
+  const fine = closedEngine()
+  await afterClose(fine.$, BY_PERSON, async () => ({}), 'off')
+  await settled()
+  expect(fine.seen.said).toEqual(['off'])
+  expect(fine.kept.get('offSessions')).toEqual(['s-1'])
+  // An empty id, one too long, and one that is no string: nothing is written, and nothing is said.
+  for (const id of ['', 'x'.repeat(129), 7, undefined]) {
+    const odd = closedEngine({ id })
+    expect(await setOff(odd.$, true)).toBe(false)
+    await afterClose(odd.$, BY_PERSON, async () => ({}), 'off')
+    await settled()
+    expect([id, odd.seen.written, odd.seen.said]).toEqual([id, 0, []])
+  }
+})
+
+test('with keepClosed, a surface that joins before the store has kept the close does not open the map', async () => {
+  const slow = closedEngine({ set: 'wait' })
+  const told: Told = { off: undefined }
+  await afterClose(slow.$, BY_PERSON, async () => ({}), 'off', told)
+  // The write has not answered yet, and a surface joins.
+  openUnlessOff(slow.$, {} as never, true, told)
+  await settled()
+  expect(slow.seen.opened).toBe(0)
+  // Without what the mod was told, the same join opens it: the store still says the map is on.
+  openUnlessOff(slow.$, {} as never, true)
+  await settled()
+  expect(slow.seen.opened).toBe(1)
+  // Once the store has kept it, the store is what is asked.
+  slow.release()
+  await settled()
+  expect(told.off).toBe(undefined)
+  expect(await isOff(slow.$, told)).toBe(true)
+  // A write that fails leaves the answer with the mod for as long as it runs.
+  const refused = closedEngine({ set: 'fail' })
+  const kept: Told = { off: undefined }
+  await setOff(refused.$, true, kept)
+  expect(await isOff(refused.$, kept)).toBe(true)
+  await setOff(refused.$, false, kept)
+  expect(await isOff(refused.$, kept)).toBe(false)
 })
 
 test('with keepClosed, the list holds session ids alone: whatever else the store gave back is dropped', { options: { keepClosed: true } }, async ($, on) => {
