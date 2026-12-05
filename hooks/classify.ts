@@ -388,14 +388,18 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
   if (!command.includes('<<')) return command
   const kept: string[] = []
   // `isBare`: the mark was written with no quote and no backslash, so the shell expands the text.
-  const waiting: { word: string; tabs: boolean; isRun: boolean; isBare: boolean; text: string[] }[] = []
+  const waiting: { word: string; tabs: boolean; isRun: boolean; isBare: boolean; text: string[]; held: number }[] = []
   // The text of a here-document with a bare mark is expanded: what stands in `$( )` and in backticks runs, and is kept
-  // as lines of its own, once the text has ended. It is held from its first line that could begin a command; the rest
-  // of the text is not read.
+  // as lines of its own, once the text has ended. It is held from its first line that could begin a command, and no
+  // more of it than a line is read for: past that, and where no room is left to keep what it runs, what the text runs
+  // is not known, and `cut` says so.
   const expand = (text: string[]): void => {
     if (text.length === 0) return
     for (const inner of expanded(text.join('\n'))) {
-      if (size >= READ) break
+      if (size >= READ) {
+        if (cut !== undefined) cut.short = true
+        break
+      }
       kept.push(inner)
       size += inner.length + 1
     }
@@ -408,6 +412,9 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
   // How many `(` stand open in each `$( )`, its own aside, and whether it is arithmetic, `$(( ))`: a shift there is no mark.
   const nested: number[] = []
   const sums: boolean[] = []
+  // How many `((` stand open outside quotes, over the lines: arithmetic may run on to the next line, and a shift there
+  // is no mark either.
+  let arithmetic = 0
   // How much is kept so far. Past what is read nothing counts, and nothing more is looked at.
   let size = 0
   // Whether the line before ended with a backslash: the two are one line, and a here-document's text begins after it.
@@ -420,7 +427,12 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
       else if (open.isRun) {
         kept.push(line)
         size += line.length + 1
-      } else if (open.isBare && size < READ && (open.text.length > 0 || line.includes('$(') || line.includes('`'))) open.text.push(line)
+      } else if (open.isBare && (open.text.length > 0 || line.includes('$(') || line.includes('`'))) {
+        if (size < READ && open.held < READ) {
+          open.text.push(line)
+          open.held += line.length + 1
+        } else if (cut !== undefined) cut.short = true
+      }
       continue
     }
     if (size >= READ) {
@@ -474,6 +486,13 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
           isRun = undefined
         }
       }
+      else if (quote === undefined && c === '(' && line[i + 1] === '(') {
+        arithmetic++
+        i++
+      } else if (quote === undefined && arithmetic > 0 && c === ')' && line[i + 1] === ')') {
+        arithmetic--
+        i++
+      }
       else if (quote === ')' && c === '(') nested[nested.length - 1] = (nested[nested.length - 1] ?? 0) + 1
       else if (quote === ')' && c === ')') {
         if ((nested[nested.length - 1] ?? 0) > 0) nested[nested.length - 1] = (nested[nested.length - 1] ?? 0) - 1
@@ -495,7 +514,7 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
         const m = HERE_MARK.exec(line)
         const before = line.slice(from, i)
         // A shift inside `(( ))` or the old `$[ ]` is arithmetic.
-        if (m === null || (quote === ')' && sums[sums.length - 1] === true) || before.lastIndexOf('((') > before.lastIndexOf('))') || before.lastIndexOf('$[') > before.lastIndexOf(']')) {
+        if (m === null || arithmetic > 0 || (quote === ')' && sums[sums.length - 1] === true) || before.lastIndexOf('((') > before.lastIndexOf('))') || before.lastIndexOf('$[') > before.lastIndexOf(']')) {
           i++
           continue
         }
@@ -509,7 +528,7 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
           })
           isRun = SHELLS.has(base(feeds[0])) && given.every(w => w.startsWith('-') && !/^-[a-z]*c$/.test(w))
         }
-        waiting.push({ word: markOf(m[2] ?? ''), tabs: m[1] === '-', isRun, isBare: !/["'\\]/.test(m[2] ?? ''), text: [] })
+        waiting.push({ word: markOf(m[2] ?? ''), tabs: m[1] === '-', isRun, isBare: !/["'\\]/.test(m[2] ?? ''), text: [], held: 0 })
         i = HERE_MARK.lastIndex - 1
       }
     }

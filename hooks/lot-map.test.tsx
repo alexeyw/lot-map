@@ -2125,6 +2125,25 @@ test('more commands that reach the network are known by name or by subcommand', 
   }
 })
 
+test('arithmetic that runs over lines holds no here-document, and a here-document too long to read is not known to be about files alone', () => {
+  const NET = 'curl https://a.example'
+  // A shift on the second line of `$(( ))` is a shift: the lines after it are commands.
+  expect(stationOf(`echo $(( 1 +\n1 << 2 ))\n${NET}`)).toBe('web')
+  expect(stationOf(`cat f\necho $(( 1 +\ncat << 2 ))\n${NET}`)).toBe('web')
+  expect(stationOf(`(( x = 1 +\n1 << 2 ))\n${NET}`)).toBe('web')
+  // After the arithmetic has closed, a mark is a mark again: the text under it is no command.
+  expect(stationOf(`echo $(( 1 +\n2 ))\ncat <<EOF\n${NET}\nEOF`)).toBe('shell')
+  // The lines before the here-document fill what is read to the last character: its text is not read, and what it
+  // runs is not known. With room left it is read.
+  const tail = `\ncat > /tmp/out <<EOF\n$(${NET})\nEOF`
+  for (const first of [7978, 7979]) expect([first, stationOf(`cat ${'x'.repeat(first - 4)}${tail}`)]).toEqual([first, 'shell'])
+  expect(stationOf(`cat ${'x'.repeat(7970 - 4)}${tail}`)).toBe('web')
+  // A text held from its first `$(` is held no further than a line is read: the rest may run anything.
+  const long = `cat <<EOF\n$(true)\n${'word '.repeat(2000)}\n$(${NET})\nEOF`
+  expect(stationOf(long)).toBe('shell')
+  expect(stationOf(`cat <<EOF\n$(true)\nword\n$(${NET})\nEOF`)).toBe('web')
+})
+
 test('a network command is seen behind a flag: of the shell that runs it, of env, of cmd and pwsh, and before its own subcommand', () => {
   const NET = [
     // A shell's `-c` in a group of flags, after `-o` and its word, and before `--`.
