@@ -6,6 +6,7 @@ import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import { hasGlyph } from './raster'
+import { parseMap } from './scene'
 import { stringsFor } from './text'
 
 // The tests of cost print their figures. The types a mod is checked against have no console, so the tests name it.
@@ -393,6 +394,26 @@ test('what follows an @ in a path, a query or an address with no host never reac
   expect(label('https:/a.example/x')).toBe('a.example')
   expect(label('https:a.example/x')).toBe('a.example')
   expect(label('chrome://settings/x')).toBe('settings')
+})
+
+test('a name every object carries, like toString or constructor, is a name like any other: the call is seen and what it runs counts', () => {
+  const NAMES = ['toString', 'constructor', 'hasOwnProperty', 'valueOf', 'isPrototypeOf', '__proto__']
+  const at = (command: string) => classify('Bash', { command }, SETUP).station
+  for (const name of NAMES) {
+    // Not a command that runs another: the line is Shell's, not about files alone.
+    expect(`${name}: ${at(`${name} ls`)}`).toBe(`${name}: shell`)
+    // Not a command with subcommands either, however often it is repeated: the line is read, and the network command in it counts.
+    expect(`${name}: ${at(`${Array(7).fill(name).join(' ')}; curl https://a.example`)}`).toBe(`${name}: web`)
+    expect(`${name}: ${at(`${name} install x`)}`).toBe(`${name}: shell`)
+    // No place of the palette goes by such a name.
+    expect(`${name}: ${JSON.stringify(setupFrom({ colors: [`${name}=#ffffff`] }).colors)}`).toBe(`${name}: {}`)
+  }
+  // A drawing with such a tag is read to its end, and the tag is listed as one the painter does not know. A tag begins
+  // with a letter, so `__proto__` is no tag at all.
+  for (const name of NAMES.filter(one => /^[a-z]/i.test(one))) {
+    expect(parseMap(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><${name} x="1"/><circle cx="5" cy="5" r="2"/></svg>`).unknown).toContain(`<${name}>`)
+  }
+  expect(Object.keys(COLOR_NAMES)).toContain('background')
 })
 
 test('a Windows path is read like any other: the last two parts, memory folders, command names', () => {

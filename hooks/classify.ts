@@ -74,7 +74,8 @@ const FILE_WORDS = new Set(['cat', 'head', 'tail', 'sed', 'grep', 'rg', 'find', 
 const NEUTRAL_WORDS = new Set(['echo', 'printf', 'cd', 'export', 'true', 'false', ':', 'set', 'pwd', 'sleep', 'which', 'test', '[', '[[', 'read', 'local', 'declare', 'typeset', 'readonly', 'unset', 'shopt', 'umask', 'pushd', 'popd', 'wait'])
 const NET_WORDS = new Set(['curl', 'wget', 'gh', 'ssh', 'scp', 'sftp', 'ftp', 'rsync', 'nc', 'ncat', 'telnet', 'ping', 'dig', 'nslookup', 'nmap', 'http', 'https', 'kubectl', 'aws', 'gcloud', 'az', 'uvx'])
 /** Commands that reach the network only with some of their subcommands. */
-const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
+// No prototype: a name looked up here comes from outside, and `toString` or `constructor` must find nothing.
+const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.assign(Object.create(null), {
   git: new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'submodule update', 'remote update']),
   svn: new Set(['checkout', 'co', 'update', 'up', 'commit', 'ci', 'export']),
   hg: new Set(['clone', 'pull', 'push', 'incoming', 'outgoing']),
@@ -98,7 +99,7 @@ const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = {
   helm: new Set(['install', 'upgrade', 'pull', 'push', 'repo', 'search', 'dependency']),
   openssl: new Set(['s_client']),
   claude: new Set(['update', 'install', 'plugin install', 'plugin update', 'plugin marketplace add', 'plugin marketplace update']),
-}
+})
 /** Programs that Python runs as a module: `python -m pip install` is `pip install`. */
 const PY_MODULES = new Set(['pip', 'uv', 'pipx', 'poetry'])
 
@@ -106,7 +107,8 @@ const PY_MODULES = new Set(['pip', 'uv', 'pipx', 'poetry'])
  * Commands that run another command: the one that counts is the one they run. Each lists its flags that take a word
  * after them; `skip` is how many words of its own follow the flags, and with a flag in `asks` it runs nothing.
  */
-const WRAPPERS: Record<string, { takes?: readonly string[]; skip?: number; asks?: readonly string[] }> = {
+// No prototype: a name looked up here comes from outside, and `toString` or `constructor` must find nothing.
+const WRAPPERS: Record<string, { takes?: readonly string[]; skip?: number; asks?: readonly string[] }> = Object.assign(Object.create(null), {
   sudo: { takes: ['-u', '-g', '-p', '-h', '-C', '-D', '-R', '-T', '-U', '-r', '-t', '--user', '--group', '--prompt', '--host', '--close-from', '--chdir', '--chroot', '--command-timeout', '--other-user', '--role', '--type'] },
   doas: { takes: ['-u', '-C'] },
   env: { takes: ['-u', '-C', '--unset', '--chdir'] },
@@ -121,7 +123,7 @@ const WRAPPERS: Record<string, { takes?: readonly string[]; skip?: number; asks?
   exec: { takes: ['-a'] },
   xargs: { takes: ['-n', '-I', '-P', '-L', '-d', '-E', '-s', '-a', '-J', '-R'] },
   watch: { takes: ['-n', '--interval'] },
-}
+})
 /** A word that sets a variable before a command: `NAME=…`, `NAME+=…`, `NAME[i]=…`. Its value is no command and no name. */
 const ASSIGNMENT = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/
 /** A word that sends input or output somewhere, as it may stand before a command: `2>/dev/null`, `<<<"text"`, `>out`, `&>log`. */
