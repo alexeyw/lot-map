@@ -2,6 +2,15 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.15.3 (2026-12-06)
+
+What 0.15.1 left open from the outside audit of 0.15.0. Each of the three is closed or answered here, and one thing you may notice is marked **Changed**.
+
+- **Changed**: the name of the model last used in a folder is kept under a mark made from the folder's path, sixteen hex digits, and no longer under the path itself, which usually holds your account name. At the start of a session the mod moves what an earlier version kept to these marks and removes the keys with paths, for every folder at once. For this it makes two engine calls it did not make before, both on its own store: it lists the store's keys and removes one. `scripts/surface.txt` lists them, and [PRIVACY.md](PRIVACY.md) says what the mark is: not a secret, since someone who guesses a path can make its mark and compare. (#176)
+- Fixed: two rows made at the same moment could, by chance, get the same id. An id now carries a count. (#176)
+- Not a fault, by measurement: in a terminal, a drawing that comes too soon gives the frame of the drawing before it, which the audit read as a step back in the animation. Measured on Claude Code 2.1.330 in a pseudo-terminal answering as kitty: given that frame the engine sends nothing and the frame on show stays; given the loop's own last frame, as the audit proposed, it sends that frame a second time, against the budget that keeps the picture on show in kitty. The code stands, with the measurement in a comment. Not measured: a real kitty window, and iTerm2's own inline images. (#176)
+- Inside: `hooks/classify.ts`, 1,212 lines, is three files. `hooks/shell.ts` reads a shell line, `hooks/label.ts` holds the small tools a label is made with, and `hooks/classify.ts` keeps `classify`. No line of code changed. The test file `hooks/lot-map.test.tsx` is not split. (#177)
+
 ## 0.15.2 (2026-12-05)
 
 - Brazilian Portuguese labels: `language` takes `pt-BR`. `pt` stays European Portuguese, as it was. Suggested and written by pedrokalel. (#172, #173)
