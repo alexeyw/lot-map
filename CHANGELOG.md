@@ -2,6 +2,10 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.15.2 (2026-12-05)
+
+- Brazilian Portuguese labels: `language` takes `pt-BR`. `pt` stays European Portuguese, as it was. Suggested and written by pedrokalel. (#172, #173)
+
 ## 0.15.1 (2026-12-05)
 
 What an outside audit of 0.15.0 found: fifteen findings. Eleven are closed here and two in part; what is left is named at the end. The first entry is a vulnerability by [SECURITY.md](SECURITY.md): a label that held content. Four things you may notice are marked **Changed**.
