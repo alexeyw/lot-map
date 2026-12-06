@@ -23,7 +23,9 @@
 ./register.tsx calls: $.session.usage
 ./register.tsx calls: $.state.get
 ./register.tsx calls: $.state.set
+./register.tsx calls: $.store.delete
 ./register.tsx calls: $.store.get
+./register.tsx calls: $.store.keys
 ./register.tsx calls: $.store.set
 ./register.tsx calls: $.ui.blit
 ./register.tsx calls: $.ui.close
@@ -49,6 +51,7 @@
 ./pane.tsx arguments: $.store.set('paneMin')
 ./pane.tsx arguments: $.ui.resolve(not written out)
 ./register.tsx arguments: $.command.register{name='lot-map', description}
+./register.tsx arguments: $.store.delete(not written out)
 ./register.tsx arguments: $.store.get('mapZoom')
 ./register.tsx arguments: $.store.get('paneMin')
 ./register.tsx arguments: $.store.get(not written out)
