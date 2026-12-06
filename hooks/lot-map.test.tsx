@@ -5,7 +5,7 @@ import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, formatTokens, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
-import { folderKey, pathInOldKey } from './board'
+import { folderKey, idOf, newId, pathInOldKey } from './board'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { hasGlyph } from './raster'
@@ -808,6 +808,17 @@ test('the model\'s name is kept cleaned, as it is drawn: nothing but plain text 
   expect(stored.length).toBeLessThanOrEqual(60)
   expect(/[\u0000-\u001f]/.test(stored)).toBe(false)
   expect(stored.startsWith('claude')).toBe(true)
+})
+
+test('two rows made at one moment never share an id, whatever the random part gives', () => {
+  // The same moment and the same random number, as under a clock and a chance that stand still: the count tells them apart.
+  const ids = Array.from({ length: 500 }, (_, count) => idOf(1_000_000, count, 0.5))
+  expect(new Set(ids).size).toBe(500)
+  // No two different triples read the same: the parts are held apart.
+  expect(idOf(36, 1, 0.5)).not.toBe(idOf(1, 37, 0.5))
+  // And the ids the mod makes count up by themselves.
+  const made = [newId(1_000_000), newId(1_000_000)].map(id => id.split('-')[1])
+  expect(made[0]).not.toBe(made[1])
 })
 
 test('a folder\'s mark stands for its path: sixteen hex digits, the same for the same path, and no path in it', () => {

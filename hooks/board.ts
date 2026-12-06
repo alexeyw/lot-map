@@ -24,7 +24,13 @@ export function change($: EngineInterface, by: (b: Board) => Board): Promise<unk
   return update($, board, by)
 }
 
-export const newId = (now: number): string => `${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`
+// How many ids this run of the mod has made. A reload starts it over, and the random part keeps ids apart across one.
+let made = 0
+
+/** A row's id from its three parts: the moment, this run's count and up to five random characters. The count alone keeps two rows of one moment apart. */
+export const idOf = (now: number, count: number, random: number): string => `${now.toString(36)}-${count.toString(36)}-${random.toString(36).slice(2, 7)}`
+
+export const newId = (now: number): string => idOf(now, made++, Math.random())
 
 /**
  * A folder's mark in the store: sixteen hex digits made from its path, in place of the path, which usually holds an
