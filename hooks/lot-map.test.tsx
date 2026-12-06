@@ -510,7 +510,7 @@ test('from an hour on a time reads in hours and whole minutes, in every language
   expect(formatMs(86_400_000, t)).toBe('24 h 0 min')
   expect(formatMs(3_900_000, stringsFor('ru'))).toBe('1 ч 5 мин')
   expect(formatMs(3_900_000, stringsFor('de'))).toBe('1 Std. 5 Min.')
-  for (const language of ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt'] as const) {
+  for (const language of ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt', 'pt-BR'] as const) {
     // Every minute of two days: the minutes never read 60, and the unit before them is never `min` with seconds after.
     for (let minute = 60; minute <= 2880; minute++) {
       const written = formatMs(minute * 60_000 + 29_000, stringsFor(language))
@@ -531,7 +531,7 @@ test('hook helpers', () => {
   expect(stringsFor('en').stations.web).toBe('Network')
 })
 
-const LANGUAGES = ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt', 'vi'] as const
+const LANGUAGES = ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt', 'pt-BR', 'vi'] as const
 
 test('every language has every word, in a table of its own', () => {
   const en = stringsFor('en')
@@ -575,7 +575,7 @@ test('the braille map has room for every station\'s name, whole and beside all i
   }
 })
 
-for (const [language, row] of [['es', 'Archivos  b/content.py'], ['fr', 'Fichiers   b/content.py'], ['de', 'Dateien    b/content.py'], ['it', 'File      b/content.py'], ['pt', 'Ficheiros b/content.py'], ['vi', 'File     b/content.py']] as const) {
+for (const [language, row] of [['es', 'Archivos  b/content.py'], ['fr', 'Fichiers   b/content.py'], ['de', 'Dateien    b/content.py'], ['it', 'File      b/content.py'], ['pt', 'Ficheiros b/content.py'], ['pt-BR', 'Arquivos  b/content.py'], ['vi', 'File     b/content.py']] as const) {
   test(`the pane speaks ${language}, its columns even`, { options: { language } }, async ($, on) => {
     on('clock.now', () => ({ value: 1_000_000 }))
     on('tool.call', () => ({ result: {} }))

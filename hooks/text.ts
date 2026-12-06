@@ -443,6 +443,65 @@ const pt: Strings = {
   hours: (h, m) => `${h} h ${m} min`,
 }
 
+// Brazilian Portuguese, a table of its own beside the European `pt`: `Arquivos` for `Ficheiros`, `Você` for `Tu`,
+// `carregando` for `a carregar`. Its title is `Mapa do trabalho`, since no two tables may share a title.
+// Written by pedrokalel (#172).
+const ptBR: Strings = {
+  title: 'Mapa do trabalho',
+  command: 'Abrir o mapa do trabalho ao lado do chat',
+  opened: 'Mapa do trabalho aberto.',
+  cannotOpen: reason => `No momento não há onde mostrar o mapa: ${reason}`,
+  offForSession: 'Mapa do trabalho desligado nesta sessão. Digite /lot-map para ligar de novo.',
+  zoomOut: 'Diminuir',
+  zoomIn: 'Aumentar',
+  hideMap: 'Esconder mapa',
+  showMap: 'Mostrar mapa',
+  stations: {
+    you: 'Você',
+    model: 'Modelo',
+    memory: 'Memória',
+    files: 'Arquivos',
+    shell: 'Terminal',
+    web: 'Rede',
+    browser: 'Navegador',
+    agents: 'Agentes',
+    skills: 'Skills',
+    hooks: 'Hooks',
+  },
+  newMessage: 'nova mensagem',
+  answerReady: 'resposta pronta',
+  turnAborted: 'rodada interrompida',
+  step: n => `passo ${n}`,
+  subagent: 'subagente',
+  compacting: 'compactando o contexto',
+  addedContext: when => `adicionou contexto ${when}`,
+  addedMemory: when => `adicionou memória ${when}`,
+  toMessage: 'à mensagem',
+  atStart: 'no início da sessão',
+  records: (n, shown) => `${n} registro${n === 1 ? '' : 's'}: ${shown}`,
+  stopped: tool => `bloqueou ${tool}`,
+  askedPermission: tool => `pediu permissão: ${tool}`,
+  checkBefore: tool => `verificação antes de ${tool}`,
+  running: 'rodando',
+  nothingYet: 'Nada ainda.',
+  noCounts: 'Nenhuma contagem ainda.',
+  noPictureHere: "Sem imagem no iTerm2 antes da 3.7.8: ele guarda cada quadro na memória. Veja o README.",
+  idle: 'Nada rodando.',
+  context: 'contexto',
+  andMore: n => ` e mais ${n}`,
+  webSearch: 'busca na web',
+  artifact: 'artefato',
+  workflow: 'workflow',
+  skill: 'skill',
+  loadingTools: 'carregando ferramentas',
+  questionForYou: 'pergunta para você',
+  fileForYou: 'arquivo para você',
+  ms: n => `${n} ms`,
+  seconds: s => `${s.replace('.', ',')} s`,
+  minutes: (m, s) => `${m} min ${s} s`,
+  hours: (h, m) => `${h} h ${m} min`,
+}
+
 // Vietnamese. Two station names keep the word Vietnamese speakers use as it is, as Italian keeps
 // `File` and `Browser`: `File`, because the bitmap fonts of the terminal picture have no `ệ` for
 // `Tệp` in one size, and `Browser`. `Memory` is `Tâm trí` for the same reason: no font has `ộ`
@@ -503,6 +562,6 @@ const vi: Strings = {
   hours: (h, m) => `${h} giờ ${m} phút`,
 }
 
-const TABLES = new Map<unknown, Strings>([['en', en], ['ru', ru], ['es', es], ['fr', fr], ['de', de], ['it', it], ['pt', pt], ['vi', vi]])
+const TABLES = new Map<unknown, Strings>([['en', en], ['ru', ru], ['es', es], ['fr', fr], ['de', de], ['it', it], ['pt', pt], ['pt-BR', ptBR], ['vi', vi]])
 
 export const stringsFor = (language: unknown): Strings => TABLES.get(language) ?? en
