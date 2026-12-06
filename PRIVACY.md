@@ -46,7 +46,7 @@ To remove what it keeps, uninstall the plugin.
 - With `terminalView` set to `braille`, it draws the map as cells of text, from the same rows. The cells hold the stations' names and counts, the name in the centre, the model's name and the context percentage, and no label of any row.
 - It changes no tool call, result, prompt or context. It sees what your settings hooks decide about a call, hands that decision on as it was, and decides nothing about permissions itself.
 
-The code that takes names from a call is `classify` in [`hooks/classify.ts`](hooks/classify.ts); the hooks are in [`hooks/register.tsx`](hooks/register.tsx).
+The code that takes names from a call is `classify` in [`hooks/classify.ts`](hooks/classify.ts), which reads a shell line with [`hooks/shell.ts`](hooks/shell.ts) and cuts and cleans a label with [`hooks/label.ts`](hooks/label.ts); the hooks are in [`hooks/register.tsx`](hooks/register.tsx).
 
 ## Where the code comes from
 

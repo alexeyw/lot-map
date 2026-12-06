@@ -2,6 +2,8 @@
 //   setup.ts     the stations and the person's options
 //   palette.ts   the colors
 //   classify.ts  which station an action belongs to and what to call it
+//   shell.ts     the same for a shell line
+//   label.ts     the small tools a label is made with
 //   draw.ts      the drawing
 //   feed.ts      the rows under it
 // Nothing here touches the engine.

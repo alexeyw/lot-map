@@ -71,11 +71,13 @@ Please translate a language you speak.
 | File | What is in it |
 | --- | --- |
 | `hooks/classify.ts` | what a call is called and where it lands (`classify`) |
+| `hooks/shell.ts` | a shell line read for its name and its station: Bash and PowerShell, wrappers, here-documents, pipes (`classifyShell`) |
+| `hooks/label.ts` | the small tools of a label: `cut`, `clean`, an address's host, and how a time, a count of tokens and a model's name are written |
 | `hooks/setup.ts` | the stations and the options made ready to use |
 | `hooks/palette.ts` | the colours |
 | `hooks/draw.ts` | the drawing (`drawMap`) |
 | `hooks/feed.ts` | the rows under the map |
-| `hooks/map.ts` | hands the five above on under their old address |
+| `hooks/map.ts` | hands `classify`, `setup`, `palette`, `draw` and `feed` on under their old address |
 | `hooks/register.tsx` | the hooks: what the mod listens to |
 | `hooks/board.ts` | the board the map is drawn from, and every write to it |
 | `hooks/pane.tsx` | the pane, drawn from the board |
