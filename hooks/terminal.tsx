@@ -177,6 +177,11 @@ export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', '
   // and the loop paints this drawing as soon as it may. Without this the drawings alone sent twice the budget.
   const last = picture.sent
   const wait = last === undefined ? 0 : last.at + paceFor(last.size) - now
+  // The frame of the drawing before, not the loop's last one. The engine compares a drawing with the drawing before
+  // it: given the same source it sends nothing and the frame the loop put there stays on show; given the loop's own
+  // frame it sends that frame a second time. Measured on Claude Code 2.1.330 in a pseudo-terminal answering as kitty,
+  // on 2026-12-05: of three redraws, the one with the earlier drawing's source sent nothing and the two with a
+  // frame just swapped in sent it again.
   const held = wait > 0 ? picture.given : undefined
   // This frame goes with the drawing; the loop sends the rest, and its first frame tells whether pictures show here.
   const source = held ?? imageSource(paint(scene, 0, scaleFor(scene, SCALE)))

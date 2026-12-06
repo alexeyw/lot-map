@@ -5,6 +5,7 @@ import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, formatTokens, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
+import { folderKey, idOf, newId, pathInOldKey } from './board'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { hasGlyph } from './raster'
@@ -803,10 +804,90 @@ test('the model\'s name is kept cleaned, as it is drawn: nothing but plain text 
   })
   await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: `claude\u0007-x\n${'y'.repeat(200)}`, messageCount: 1 } as never)) void _
-  const stored = String(kept.get('model:/w'))
+  const stored = String(kept.get(`model:${folderKey('/w')}`))
   expect(stored.length).toBeLessThanOrEqual(60)
   expect(/[\u0000-\u001f]/.test(stored)).toBe(false)
   expect(stored.startsWith('claude')).toBe(true)
+})
+
+test('two rows made at one moment never share an id, whatever the random part gives', () => {
+  // The same moment and the same random number, as under a clock and a chance that stand still: the count tells them apart.
+  const ids = Array.from({ length: 500 }, (_, count) => idOf(1_000_000, count, 0.5))
+  expect(new Set(ids).size).toBe(500)
+  // No two different triples read the same: the parts are held apart.
+  expect(idOf(36, 1, 0.5)).not.toBe(idOf(1, 37, 0.5))
+  // And the ids the mod makes count up by themselves.
+  const made = [newId(1_000_000), newId(1_000_000)].map(id => id.split('-')[1])
+  expect(made[0]).not.toBe(made[1])
+})
+
+test('a folder\'s mark stands for its path: sixteen hex digits, the same for the same path, and no path in it', () => {
+  const home = '/Users/someone/work/secret-project'
+  expect(folderKey(home)).toMatch(/^[0-9a-f]{16}$/)
+  expect(folderKey(home)).toBe(folderKey(home))
+  // Paths that differ by one character, by case, by a slash at the end; the empty one; a Windows one; one not in Latin letters.
+  const paths = [home, `${home}2`, home.toUpperCase(), `${home}/`, '', '/', 'C:\\Users\\someone\\work', '/Users/кто-то/работа', '/w', '/x']
+  expect(new Set(paths.map(folderKey)).size).toBe(paths.length)
+  // The two halves are two sums, not one written twice.
+  for (const path of paths) expect(folderKey(path).slice(0, 8)).not.toBe(folderKey(path).slice(8))
+  expect(pathInOldKey(`model:${home}`)).toBe(home)
+  expect(pathInOldKey(`model:${folderKey(home)}`)).toBeUndefined()
+  for (const other of ['mapZoom', 'paneMin', 'offSessions', 'model']) expect(pathInOldKey(other)).toBeUndefined()
+})
+
+test('no folder\'s path stays in the store: what an earlier version kept under a path is moved to the folder\'s mark, for every folder', { options: OWN }, async ($, on) => {
+  const kept = fakeStore(on as never)
+  const here = '/Users/someone/work/secret-project'
+  const there = '/Users/someone/other'
+  kept.set(`model:${here}`, 'claude-opus-5-5')
+  kept.set(`model:${there}`, `claude\u0007-x\n${'y'.repeat(200)}`)
+  kept.set('model:/Users/someone/third', { not: 'a name' })
+  kept.set('mapZoom', 0.75)
+  kept.set('paneMin', true)
+  kept.set('offSessions', ['s1'])
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [] } as never
+  })
+  await $.session.start({ cwd: here, surface: 'desktop', isInteractive: true })
+
+  expect([...kept.keys()].filter(key => /[/\\]/.test(key))).toEqual([])
+  expect([...kept.keys()].some(key => key.includes('someone'))).toBe(false)
+  expect(kept.get(`model:${folderKey(here)}`)).toBe('claude-opus-5-5')
+  const other = String(kept.get(`model:${folderKey(there)}`))
+  expect(other.length).toBeLessThanOrEqual(60)
+  expect(/[\u0000-\u001f]/.test(other)).toBe(false)
+  // What was no name is dropped with its key, and the rest of the store is as it was.
+  expect(kept.has(`model:${folderKey('/Users/someone/third')}`)).toBe(false)
+  expect(kept.get('mapZoom')).toBe(0.75)
+  expect(kept.get('paneMin')).toBe(true)
+  expect(kept.get('offSessions')).toEqual(['s1'])
+
+  // The model kept under the path is the one this session starts from: another one is a change, with a row.
+  for await (const _ of $.turn.step(stepOn('claude-fable-5-2'))) void _
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /→/ }))?.text).toContain('opus 5.5 → fable 5.2')
+  await ui.unmount()
+  expect(kept.get(`model:${folderKey(here)}`)).toBe('claude-fable-5-2')
+})
+
+test('a store that cannot be listed still gives the last model, from the mark or from the path an earlier version used', { options: OWN }, async ($, on) => {
+  const kept = new Map<string, unknown>([['model:/w', 'claude-opus-5-5']])
+  on('store.get' as never, ((_: unknown, e: { key: string }) => ({ value: kept.get(e.key) })) as never)
+  on('store.set' as never, ((_: unknown, e: { key: string; value: unknown }) => (kept.set(e.key, e.value), { value: undefined })) as never)
+  on('store.keys' as never, (() => { throw new Error('no list') }) as never)
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [] } as never
+  })
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
+  for await (const _ of $.turn.step(stepOn('claude-fable-5-2'))) void _
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /→/ }))?.text).toContain('opus 5.5 → fable 5.2')
+  await ui.unmount()
+  expect(kept.get(`model:${folderKey('/w')}`)).toBe('claude-fable-5-2')
 })
 
 test('what an earlier version stored is declined', { options: OWN }, async ($, on) => {
@@ -1531,6 +1612,11 @@ function fakeStore(on: (pattern: never, hook: never) => void): Map<string, unkno
   hook('store.get', (e: { key: string }) => ({ value: kept.get(e.key) }))
   hook('store.set', (e: { key: string; value: unknown }) => {
     kept.set(e.key, e.value)
+    return { value: undefined }
+  })
+  hook('store.keys', () => ({ value: [...kept.keys()] }))
+  hook('store.delete', (e: { key: string }) => {
+    kept.delete(e.key)
     return { value: undefined }
   })
   return kept

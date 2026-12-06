@@ -3,7 +3,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Entry } from '../types'
-import { background, begin, change, charge, contextOf, finish, measuredWindow, kept, newId, quietly, settle } from './board'
+import { background, begin, change, charge, contextOf, finish, folderKey, measuredWindow, kept, newId, pathInOldKey, quietly, settle } from './board'
 import { afterClose, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { stepCosts } from './cost'
@@ -84,9 +84,24 @@ export const register: Register = (on, options) => {
       await change($, b => ({ ...b, minimized, zoom }))
     })
     await quietly(async () => {
-      modelKey = `model:${e.cwd}`
-      const kept = await $.store.get(modelKey)
-      if (lastModel === undefined && typeof kept === 'string') lastModel = kept
+      // Under the folder's mark, not its path (`folderKey`). Where this version has kept nothing yet, what an earlier
+      // one kept under the path itself is read once more.
+      modelKey = `model:${folderKey(e.cwd)}`
+      const kept = (await $.store.get(modelKey)) ?? (await $.store.get(`model:${e.cwd}`))
+      if (lastModel === undefined && typeof kept === 'string') lastModel = clean(kept, 60)
+    })
+    // Every key an earlier version wrote with a path in it, for this folder and for any other, is moved to its
+    // folder's mark and removed, so that no path stays in the store. Apart from the reading above: where the store
+    // cannot be listed, the map still knows its last model.
+    await quietly(async () => {
+      for (const key of await $.store.keys()) {
+        const path = pathInOldKey(key)
+        if (path === undefined) continue
+        const moved = `model:${folderKey(path)}`
+        const value = await $.store.get(key)
+        if (typeof value === 'string' && (await $.store.get(moved)) === undefined) await $.store.set(moved, clean(value, 60))
+        await $.store.delete(key)
+      }
     })
     return next(e)
   })

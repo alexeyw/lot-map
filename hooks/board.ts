@@ -24,7 +24,37 @@ export function change($: EngineInterface, by: (b: Board) => Board): Promise<unk
   return update($, board, by)
 }
 
-export const newId = (now: number): string => `${now.toString(36)}${Math.random().toString(36).slice(2, 7)}`
+// How many ids this run of the mod has made. A reload starts it over, and the random part keeps ids apart across one.
+let made = 0
+
+/** A row's id from its three parts: the moment, this run's count and up to five random characters. The count alone keeps two rows of one moment apart. */
+export const idOf = (now: number, count: number, random: number): string => `${now.toString(36)}-${count.toString(36)}-${random.toString(36).slice(2, 7)}`
+
+export const newId = (now: number): string => idOf(now, made++, Math.random())
+
+/**
+ * A folder's mark in the store: sixteen hex digits made from its path, in place of the path, which usually holds an
+ * account name. Two FNV-1a sums of 32 bits, the second turned at every step so that it is no copy of the first. The
+ * path cannot be read back from it; someone who guesses a path can make its mark and compare. Not a secret.
+ */
+export function folderKey(path: string): string {
+  let a = 0x811c9dc5
+  let b = 0xc9dc5118
+  for (let i = 0; i < path.length; i++) {
+    const unit = path.charCodeAt(i)
+    a = Math.imul(a ^ unit, 0x01000193)
+    b = Math.imul(b ^ unit, 0x01000193)
+    b = (b << 13) | (b >>> 19)
+  }
+  const hex = (n: number): string => (n >>> 0).toString(16).padStart(8, '0')
+  return hex(a) + hex(b)
+}
+
+/** The path in a key of the last model as versions up to 0.15.2 wrote it, `model:` and the folder's full path; none in a key of today. */
+export function pathInOldKey(key: string): string | undefined {
+  if (!key.startsWith('model:') || /^model:[0-9a-f]{16}$/.test(key)) return undefined
+  return key.slice('model:'.length)
+}
 
 /** Whatever goes wrong on the map must never reach the tool, the turn or the conversation. */
 export async function quietly<T>(work: () => Promise<T>): Promise<T | undefined> {
