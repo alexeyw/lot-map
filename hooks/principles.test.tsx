@@ -25,7 +25,7 @@ const PLAIN = setupFrom({})
 const TALK = [{ role: 'user', text: 'kept', toolUses: [] }]
 
 // prettier-ignore
-const DEFAULTS = {"language":"en","coreName":"CLAUDE","memoryServers":["memory"],"memoryCommands":[],"memorySubcommands":[],"memoryPaths":[],"memoryLabels":[],"serverStations":[],"commandStations":[],"hookRecords":false,"hookReasons":false,"guardedHooks":true,"openAtStart":true,"keepClosed":false,"subagentNames":false,"contextCost":false,"contextWindow":"model","theme":"auto","background":"solid","paneBackground":"theme","colors":[],"layout":"you-top","motion":"full","textSize":"footnote","logRows":"16","terminalView":"text","cellShape":2.4}
+const DEFAULTS = {"language":"en","coreName":"CLAUDE","memoryServers":["memory"],"memoryCommands":[],"memorySubcommands":[],"memoryPaths":[],"memoryLabels":[],"serverStations":[],"commandStations":[],"hookRecords":false,"hookReasons":false,"guardedHooks":true,"openAtStart":true,"keepClosed":false,"subagentNames":false,"contextCost":false,"contextWindow":"model","theme":"auto","background":"solid","paneBackground":"theme","colors":[],"layout":"you-top","motion":"full","textSize":"footnote","logRows":"16","terminalView":"text","cellShape":2.4,"frameRate":5}
 
 // ---- 1. It watches and changes nothing ------------------------------------------------------------
 

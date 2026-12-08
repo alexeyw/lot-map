@@ -11,6 +11,7 @@ import { imageSource } from './png'
 import { paint, scaleFor } from './raster'
 import { endlessEvery, nextChangeIn, parseMap } from './scene'
 import type { Scene } from './scene'
+import { FRAME_RATE } from './setup'
 
 const MAP_KEY = 'map'
 /**
@@ -33,8 +34,22 @@ export const paceFor = (characters: number): number => Math.ceil((characters * 1
 /** How many characters a frame is as it is sent. */
 const sizeOf = (source: ReturnType<typeof imageSource>): number => ('png' in source ? source.png : source.rgba).length
 
+/** The shortest wait between two frames at the person's `frameRate`, in ms: 200 at the mod's own five. */
+export const fastestFor = (setup: Setup): number => Math.round(1000 / setup.frameRate)
+
+/**
+ * How long a frame of this size is left on show before the next. At the mod's own rate the budget says, as it always
+ * did; at a lower one, the budget or the rate, whichever waits longer. Above it the rate alone: the budget would hold
+ * the picture at five frames whatever was asked, so a person who asks for more gets them, and the option's own words
+ * say that a terminal may then stop showing the picture while the map moves.
+ */
+export function paceOf(setup: Setup, characters: number): number {
+  if (setup.frameRate > FRAME_RATE) return fastestFor(setup)
+  return setup.frameRate < FRAME_RATE ? Math.max(fastestFor(setup), paceFor(characters)) : paceFor(characters)
+}
+
 /** The wait before the next frame, never shorter than the frame just sent allows. */
-const paced = (next: number | undefined, sent: number): number | undefined => (next === undefined ? undefined : Math.max(next, paceFor(sent)))
+const paced = (setup: Setup, next: number | undefined, sent: number): number | undefined => (next === undefined ? undefined : Math.max(next, paceOf(setup, sent)))
 /** Narrower than this the map cannot be read, and the pane stays text. */
 const MAP_MIN_COLUMNS = 24
 const MAP_MAX_COLUMNS = 72
@@ -176,7 +191,7 @@ export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', '
   // drawing that comes sooner than the last frame's size allows sends no frame of its own: the frame on show stays,
   // and the loop paints this drawing as soon as it may. Without this the drawings alone sent twice the budget.
   const last = picture.sent
-  const wait = last === undefined ? 0 : last.at + paceFor(last.size) - now
+  const wait = last === undefined ? 0 : last.at + paceOf(setup, last.size) - now
   // The frame of the drawing before, not the loop's last one. The engine compares a drawing with the drawing before
   // it: given the same source it sends nothing and the frame the loop put there stays on show; given the loop's own
   // frame it sends that frame a second time. Measured on Claude Code 2.1.330 in a pseudo-terminal answering as kitty,
@@ -189,7 +204,8 @@ export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', '
     picture.sent = { at: now, size: sizeOf(source) }
     picture.given = source
   }
-  const next = held === undefined ? paced(nextChangeIn(scene, 0, endlessEvery(0, busy)), sizeOf(source)) : wait
+  const fastest = fastestFor(setup)
+  const next = held === undefined ? paced(setup, nextChangeIn(scene, 0, endlessEvery(0, busy, fastest), fastest), sizeOf(source)) : wait
   schedule($, picture, picture.showsPictures || held !== undefined ? next : Math.min(PROBE_MS, next ?? PROBE_MS), () => tick($, picture))
   return (
     <Image
@@ -222,7 +238,8 @@ async function tick($: EngineInterface, picture: Picture): Promise<void> {
   picture.showsPictures = true
   picture.sent = { at: drawing.drawnAt + t, size: sizeOf(source) }
   if (picture.shown !== drawing) return
-  const next = paced(nextChangeIn(drawing.scene, t, endlessEvery(t, drawing.isBusy)), sizeOf(source))
+  const fastest = fastestFor(picture.setup)
+  const next = paced(picture.setup, nextChangeIn(drawing.scene, t, endlessEvery(t, drawing.isBusy, fastest), fastest), sizeOf(source))
   // Less the time this frame took, but at least a third of the wait, to leave the mod's other hooks their turn.
   const spent = (await $.clock.now()) - drawing.drawnAt - t
   schedule($, picture, next === undefined ? undefined : Math.round(Math.max(next - spent, next / 3)), () => tick($, picture))

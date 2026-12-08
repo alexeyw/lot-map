@@ -1,12 +1,13 @@
 // The map's picture in a terminal: the painter that makes it, and the pane that shows it to a person who asked for it.
 import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import type { Board, Entry } from '../types'
 import { TRAIL_FADE_MS, TRAIL_HOLD_MS, drawMap, setupFrom } from './map'
 import { MAX_IMAGE_BYTES, fromBase64, imageSource } from './png'
 import { paint } from './raster'
 import { ENDLESS_FOR_MS, FASTEST_MS, endlessEvery, nextChangeIn, parseMap, valueAt } from './scene'
-import { SENT_A_SECOND, freesFrames, isITerm2, paceFor, schemeFrom } from './terminal'
+import { SENT_A_SECOND, fastestFor, freesFrames, isITerm2, paceFor, paceOf, schemeFrom } from './terminal'
 import { stringsFor } from './text'
 
 const PANE = {
@@ -575,6 +576,70 @@ test('a frame waits as long as its size asks, so that no second sends more than 
   // The frame of the scale the picture had before, 133 KB: under four a second, where five were sent and lost in kitty.
   expect(paceFor(133 * 1024)).toBe(296)
   expect(paceFor(0)).toBe(0)
+})
+
+// Issue #180: a person may ask for another pace.
+test('frameRate is a whole number from 1 to 30, and anything else keeps the five the mod paints at', () => {
+  expect(setupFrom({}).frameRate).toBe(5)
+  expect(setupFrom({ frameRate: 12 }).frameRate).toBe(12)
+  expect(setupFrom({ frameRate: '30' }).frameRate).toBe(30)
+  expect(setupFrom({ frameRate: 1 }).frameRate).toBe(1)
+  for (const wrong of [0, 31, -5, 7.5, '', 'fast', null, true]) expect(setupFrom({ frameRate: wrong }).frameRate).toBe(5)
+})
+
+test('at five frames or fewer the budget holds a frame; above five the person\'s pace alone does', () => {
+  const usual = 80 * 1024
+  const large = 133 * 1024
+  // Unset: as before the option, the budget and nothing else.
+  expect(fastestFor(setupFrom({}))).toBe(FASTEST_MS)
+  expect(paceOf(setupFrom({}), usual)).toBe(paceFor(usual))
+  expect(paceOf(setupFrom({}), large)).toBe(296)
+  // Fewer: the pace asked for, and still the budget where a frame is large enough to wait longer than that.
+  expect(paceOf(setupFrom({ frameRate: 2 }), usual)).toBe(500)
+  expect(paceOf(setupFrom({ frameRate: 4 }), large)).toBe(296)
+  // More: the pace asked for, whatever the frame's size. Thirty frames of 80 KB are five times the budget.
+  expect(paceOf(setupFrom({ frameRate: 10 }), usual)).toBe(100)
+  expect(paceOf(setupFrom({ frameRate: 30 }), large)).toBe(33)
+  // And the drawing asks for its next frame at that pace, not at the mod's own.
+  const busy = parseMap(drawMap({ entries: [entry('files', 1_000_000, { endedAt: undefined, status: 'run' })], counts: {} }, 1_000_000, setupFrom({})))
+  expect(nextChangeIn(busy, 0, endlessEvery(0, true, 33), 33)).toBe(33)
+  expect(nextChangeIn(busy, 0, endlessEvery(0, true, 500), 500)).toBe(500)
+  expect(endlessEvery(ENDLESS_FOR_MS, true, 33)).toBe(5000)
+})
+
+/** How many frames the loop sends in a second of a pulse's flight, after the probe, and how many characters. */
+const aSecondOfFrames = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]): Promise<{ count: number; characters: number }> => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const frames: number[] = []
+  on('ui.blit', (_, e) => {
+    const source: { png?: string; rgba?: string } = 'source' in e ? (e.source as { png?: string; rgba?: string }) : {}
+    frames.push((source.png ?? source.rgba ?? '').length)
+    return { value: {} }
+  })
+  on('tool.call', () => ({ result: {} }))
+  await $.tool.call({ tool: 'Bash', command: 'sleep 9', run_in_background: false } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await clock.advance(100)
+  const probed = frames.length
+  await clock.advance(1000)
+  await ui.unmount()
+  const inTheSecond = frames.slice(probed)
+  return { count: inTheSecond.length, characters: inTheSecond.reduce((a, b) => a + b, 0) }
+}
+
+test('with frameRate 15 the picture gets about fifteen frames a second, past the budget', { options: { ...PICTURE, frameRate: 15 }, timeoutMs: 30_000 }, async ($, on) => {
+  const { count, characters } = await aSecondOfFrames($, on)
+  expect(count).toBeGreaterThanOrEqual(13)
+  expect(count).toBeLessThanOrEqual(16)
+  // What the option's own words warn of: more in a second than a terminal was seen to show.
+  expect(characters).toBeGreaterThan(SENT_A_SECOND)
+})
+
+test('with frameRate 2 the picture gets two frames a second', { options: { ...PICTURE, frameRate: 2 }, timeoutMs: 30_000 }, async ($, on) => {
+  const { count, characters } = await aSecondOfFrames($, on)
+  expect(count).toBeGreaterThanOrEqual(1)
+  expect(count).toBeLessThanOrEqual(3)
+  expect(characters).toBeLessThanOrEqual(SENT_A_SECOND)
 })
 
 // From an outside review of 0.13.2: the pane is drawn again at every change of the board, and those drawings went past the budget.

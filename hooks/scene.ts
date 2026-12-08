@@ -494,7 +494,8 @@ export function valueAt(shape: Shape, attr: string, base: number, t: number): nu
  * of those reached the screen while the map moved: of twenty shots of the window taken while a command ran, none
  * showed a map at 33, 66 or 125 ms a frame, and all twenty did at 200 (2026-11-18, macOS; PRINCIPLES.md has it).
  * It is how much is sent in a second that counts, not how often (issue #110): `SENT_A_SECOND` in terminal.tsx holds
- * the picture under that, and may make a large frame wait longer than this.
+ * the picture under that, and may make a large frame wait longer than this. `frameRate` sets another pace: each
+ * function below takes it as `fastest`.
  */
 export const FASTEST_MS = 200
 
@@ -504,26 +505,26 @@ export const ENDLESS_FOR_MS = 600_000
 const ENDLESS_LATER_MS = 5000
 
 /** How often the endless animations of a drawing `t` ms old may get a frame: only while something runs, freely for ten minutes, then every 5 s. */
-export function endlessEvery(t: number, isBusy: boolean): number | undefined {
+export function endlessEvery(t: number, isBusy: boolean, fastest = FASTEST_MS): number | undefined {
   if (!isBusy) return undefined
-  return t < ENDLESS_FOR_MS ? FASTEST_MS : ENDLESS_LATER_MS
+  return t < ENDLESS_FOR_MS ? fastest : Math.max(fastest, ENDLESS_LATER_MS)
 }
 
-/** How often an animation of this length wants a frame: five a second for a pulse, a glow or a breath; rarely for the clock hands. */
-const everyFor = (dur: number): number => (dur <= 10_000 ? FASTEST_MS : Math.min(10_000, Math.max(1000, dur / 60)))
+/** How often an animation of this length wants a frame: as often as may be for a pulse, a glow or a breath; rarely for the clock hands. */
+const everyFor = (dur: number, fastest: number): number => (dur <= 10_000 ? fastest : Math.min(10_000, Math.max(1000, dur / 60)))
 
-/** How long until the drawing next looks different, in ms, or undefined if it never will. Endless animations count only given `endlessEvery`. */
-export function nextChangeIn(scene: Scene, t: number, endlessEvery?: number): number | undefined {
+/** How long until the drawing next looks different, in ms and never under `fastest`, or undefined if it never will. Endless animations count only given `endlessEvery`. */
+export function nextChangeIn(scene: Scene, t: number, endlessEvery?: number, fastest = FASTEST_MS): number | undefined {
   let soonest = Infinity
   for (const shape of scene.shapes) {
     for (const a of [...shape.animations, ...shape.groups.flatMap(g => g.turns)]) {
       const isEndless = a.repeat === Infinity
       if (isEndless && endlessEvery === undefined) continue
       if (t < a.begin) soonest = Math.min(soonest, a.begin - t)
-      else if (t < a.begin + a.repeat * a.dur) soonest = Math.min(soonest, isEndless ? Math.max(endlessEvery ?? 0, everyFor(a.dur)) : everyFor(a.dur))
+      else if (t < a.begin + a.repeat * a.dur) soonest = Math.min(soonest, isEndless ? Math.max(endlessEvery ?? 0, everyFor(a.dur, fastest)) : everyFor(a.dur, fastest))
     }
   }
-  return soonest === Infinity ? undefined : Math.max(FASTEST_MS, soonest)
+  return soonest === Infinity ? undefined : Math.max(fastest, soonest)
 }
 
 // ---- colours and places ----------------------------------------------------------------------------

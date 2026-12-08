@@ -76,6 +76,11 @@ export type Setup = {
   terminalView: 'text' | 'picture' | 'braille'
   /** How many times taller a terminal cell is than it is wide: what sizes the picture's box of cells. The engine does not say. */
   cellShape: number
+  /**
+   * The most frames a second the terminal picture is painted at while the map moves. At the mod's own five, or
+   * fewer, no second sends more than a terminal is known to show; above five that is the person's to watch.
+   */
+  frameRate: number
 }
 
 /** Cell height over width as iTerm2 draws Monaco 12: the default. */
@@ -84,6 +89,15 @@ const CELL_SHAPE = 2.4
 function cellShapeFrom(value: unknown): number {
   const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
   return Number.isFinite(n) && n >= 1.2 && n <= 4 ? n : CELL_SHAPE
+}
+
+/** The terminal picture's own pace, in frames a second: what kitty 0.50 on macOS was seen to show (PRINCIPLES.md). */
+export const FRAME_RATE = 5
+
+/** A whole number of frames from 1 to 30, as a number or as its digits; anything else keeps the mod's own pace. */
+function frameRateFrom(value: unknown): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN
+  return Number.isInteger(n) && n >= 1 && n <= 30 ? n : FRAME_RATE
 }
 
 /** The stations an MCP server may be put on. Memory has `memoryServers`; the model and the hooks are not where a tool runs. */
@@ -143,6 +157,7 @@ export function setupFrom(options: Readonly<Record<string, unknown>> = {}): Setu
     logRows: options.logRows === 'fill' ? 'fill' : 16,
     terminalView: options.terminalView === 'picture' || options.terminalView === 'braille' ? options.terminalView : 'text',
     cellShape: cellShapeFrom(options.cellShape),
+    frameRate: frameRateFrom(options.frameRate),
   }
 }
 

@@ -46,3 +46,4 @@ The same session twice. With `reduced` nothing flies, spreads or spins: a call s
 - `openAtStart` (`true`, `false`): whether the pane opens by itself when a session starts.
 - `keepClosed` (`false`, `true`): whether a pane closed by hand stays closed for that session.
 - `cellShape`: how tall a terminal's cells are, which sizes the picture's box.
+- `frameRate` (`5`, from 1 to 30): how many frames a second the terminal picture gets while the map moves. Above 5 a terminal may stop showing it until the map stands still.
