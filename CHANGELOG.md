@@ -2,6 +2,10 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.16.0 (2026-12-07)
+
+- New option `frameRate`: the most frames a second the terminal picture (`terminalView: picture`) is painted at while the map moves, a whole number from 1 to 30. The default is 5, the pace the picture had, and with it nothing changes. Under 5 the picture is painted less often. Above 5 the mod no longer holds what it sends under 450 KB a second, since that alone would keep the picture at five: a terminal may then stop showing the picture until the map stands still, as kitty 0.50 did on macOS, and the frames take more of a processor core. If the map goes away while it moves, lower the number. Not looked at in a real terminal at any rate above 5, and no terminal has been measured on Linux or Windows. The braille map and the desktop app keep their own pace. See [In a terminal](README.md#in-a-terminal). Asked for by whiteraven81. (#180, #181)
+
 ## 0.15.3 (2026-12-06)
 
 What 0.15.1 left open from the outside audit of 0.15.0. Each of the three is closed or answered here, and one thing you may notice is marked **Changed**.
