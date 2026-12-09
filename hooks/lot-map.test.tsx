@@ -8,6 +8,7 @@ import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, d
 import { folderKey, idOf, newId, pathInOldKey } from './board'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
+import { listRoom } from './pane'
 import { hasGlyph } from './raster'
 import { parseMap } from './scene'
 import { stringsFor } from './text'
@@ -2755,6 +2756,72 @@ test('logRows fill keeps 16 rows outside the desktop\'s docked pane', { options:
     expect(rows.length).toBe(16)
     expect(isCutting(boxes)).toBe(false)
   }
+})
+
+// A terminal pane with a map above the list: the map's rows, the list's rows, and the counts' line.
+const underMap = async ($: Parameters<TestBody>[0], type: 'Raster' | 'Image', bodyRows: number, bodyColumns = 60) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns, scroll: { offset: 0, bodyRows } } })
+  const map = await ui.find({ type })
+  const rows = await ui.findAll({ type: 'Text', text: /^[·●✕◆] / })
+  await ui.unmount()
+  return { mapRows: map === undefined ? undefined : Number(map.props.rows), rows }
+}
+
+test('under the braille map a terminal list folds to the rows the pane has left, the running call last (#184)', { options: { terminalView: 'braille' } }, async ($, on) => {
+  on('ui.blit', () => ({ value: {} }))
+  await crowd($, on)
+  for (const bodyRows of [25, 26, 28, 29, 30, 34, 38]) {
+    const { mapRows, rows } = await underMap($, 'Raster', bodyRows)
+    expect(mapRows).toBe(Math.min(21, bodyRows - 8))
+    // The map, the line of now, the counts and the list fill the pane and are no taller.
+    expect(rows.length).toBe(bodyRows - (mapRows ?? 0) - 2)
+    expect(rows.length).toBeLessThan(16)
+    // The newest call first; the call still running holds the last row, as it does at 16.
+    expect(numberOf(rows[0] ?? {})).toBe(69)
+    expect(rows[rows.length - 1]?.text).toMatch(/^● .*Wait for the build/)
+  }
+  // From 39 rows the list is whole, as it has always been.
+  for (const bodyRows of [39, 40, 60]) expect((await underMap($, 'Raster', bodyRows)).rows.length).toBe(16)
+})
+
+test('under the picture a terminal list folds to the rows the pane has left (#184)', { options: { terminalView: 'picture' } }, async ($, on) => {
+  on('ui.blit', () => ({ value: {} }))
+  await crowd($, on)
+  let folded = 0
+  for (let bodyRows = 8; bodyRows <= 44; bodyRows += 3) {
+    const { mapRows, rows } = await underMap($, 'Image', bodyRows)
+    // A pane too short for the picture has none, and the list is whole, as before.
+    if (mapRows === undefined) {
+      expect(rows.length).toBe(16)
+      continue
+    }
+    expect(mapRows + 2 + rows.length).toBeLessThanOrEqual(bodyRows)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows[rows.length - 1]?.text).toMatch(/^● .*Wait for the build/)
+    if (rows.length < 16) folded++
+  }
+  expect(folded).toBeGreaterThan(4)
+  expect((await underMap($, 'Image', 90)).rows.length).toBe(16)
+})
+
+test('a terminal with no map keeps its 16 rows in a short pane, as before', async ($, on) => {
+  await crowd($, on)
+  for (const view of ['Raster', 'Image'] as const) {
+    const { mapRows, rows } = await underMap($, view, 25)
+    expect(mapRows).toBeUndefined()
+    expect(rows.length).toBe(16)
+  }
+})
+
+test('listRoom leaves the map, the line of now and the counts, and stays between one row and 16', () => {
+  expect(listRoom(25, 17, 60, 'Files 35 · Shell 36')).toBe(6)
+  expect(listRoom(38, 21, 60, 'Files 35 · Shell 36')).toBe(15)
+  expect(listRoom(39, 21, 60, 'Files 35 · Shell 36')).toBe(16)
+  expect(listRoom(90, 21, 60, 'Files 35 · Shell 36')).toBe(16)
+  // Counts longer than the pane is wide take their rows from the list.
+  expect(listRoom(38, 21, 50, 'x'.repeat(120))).toBe(13)
+  expect(listRoom(10, 21, 60, '')).toBe(1)
+  expect(listRoom(Number.NaN, 21, 60, '')).toBe(16)
 })
 
 test('foldRows marks a running call kept past the end as held, and no other row', () => {
