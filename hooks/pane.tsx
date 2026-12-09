@@ -53,6 +53,16 @@ function isTall(bodyColumns: number, bodyRows: number): boolean {
   return bodyColumns > 0 && Number.isFinite(room) && room > LIST_ROWS
 }
 
+/**
+ * The rows left for the list in a terminal pane `bodyRows` tall, under a map `mapRows` tall, the line of now and the
+ * counts, which wrap in a narrow pane. Never less than one row, and never more than the list holds.
+ */
+export function listRoom(bodyRows: number, mapRows: number, bodyColumns: number, counts: string): number {
+  const countRows = Math.max(1, Math.ceil(counts.length / Math.max(1, Math.floor(bodyColumns))))
+  const room = Math.floor(bodyRows) - mapRows - 1 - countRows
+  return Number.isFinite(room) ? Math.max(1, Math.min(LIST_ROWS, room)) : LIST_ROWS
+}
+
 /** The pane as it stands now. `above` is the terminal's map, for a person who asked for one. */
 export async function drawPane($: EngineInterface, e: PaneInput, setup: Setup, above: TerminalMap): Promise<RenderElement> {
   const { t } = setup
@@ -164,13 +174,18 @@ export async function drawPane($: EngineInterface, e: PaneInput, setup: Setup, a
     // With `contextCost`, each station's sum after its count, as the braille map writes it: `Files 9 +180k`.
     const sum = (id: StationId): string => (setup.contextCost && (state.spent?.[id] ?? 0) > 0 ? ` +${formatTokens(state.spent?.[id] ?? 0)}` : '')
     const tally = STATIONS.filter(s => (state.counts[s.id] ?? 0) > 0).map(s => `${t.stations[s.id]} ${state.counts[s.id]}${sum(s.id)}`).join(' · ')
-    const map = await quietly(() => drawTerminalMap($, e, state, now, above))
+    const counts = tally === '' ? t.noCounts : tally
+    const drawn = await quietly(() => drawTerminalMap($, e, state, now, above))
+    // A map takes its height from the pane's, and leaves fewer rows under it than the list may hold. The list then
+    // folds to what is left, so the pane is never taller than its body and the map's top stays in sight (#184).
+    const room = drawn !== undefined && drawn.rows > 0 ? listRoom(e.props.scroll.bodyRows, drawn.rows, e.props.bodyColumns, counts) : LIST_ROWS
+    const list = room < LIST_ROWS && rows.length > 0 ? foldRows(state.entries, room, setup.subagentNames).map(drawRow) : feed
     return (
       <Box flexDirection="column">
-        {map !== undefined ? [map] : []}
+        {drawn !== undefined ? [drawn.map] : []}
         {current}
-        <Text dimColor>{tally === '' ? t.noCounts : tally}</Text>
-        {feed}
+        <Text dimColor>{counts}</Text>
+        {list}
       </Box>
     )
   }
