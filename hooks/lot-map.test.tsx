@@ -2869,7 +2869,9 @@ test('a line of brackets is read within the budget of a long line', () => {
       return performance.now() - t0
     }).sort((a, b) => a - b)
     console.log(`COST naming a line of ${line.length} brackets: ${(took[2] ?? 0).toFixed(1)} ms`)
-    expect(took[2] ?? 0).toBeLessThan(20)
+    // 20 ms until Claude Code 2.1.339, which reads the same line in 17 ms where 2.1.337 took 4.7 ms on an Apple M1 Pro;
+    // a CI runner took 21 to 28 ms on the days it was read (2026-12-20). A reader gone quadratic takes seconds.
+    expect(took[2] ?? 0).toBeLessThan(60)
   }
   // A subshell's closing bracket still comes off its last word, and no more of them than were opened.
   expect(classify('Bash', { command: '(cd sub; ls)' }, STRANGER).station).toBe('files')
