@@ -5,6 +5,7 @@ What changed in each version of lot-map, newest first. To get a new version, see
 ## 0.16.1 (2026-12-20)
 
 - Fixed: in a terminal, under the braille map or the picture (`terminalView`), the list could be taller than the pane had room for. The map takes its height from the pane, and the list under it was drawn whole, up to 16 rows, which under the braille map fits only from 39 rows of pane. The list now folds to the rows left under the map, and a call still running keeps the last row, as it does at 16. With no map the list keeps its 16 rows. Reported by mattt720, with the arithmetic. What he saw in Windows Terminal, the top of the map out of sight, was not reproduced: in kitty on macOS, on Claude Code 2.1.330 and 2.1.340, the pane shows its top and cuts the older rows. The picture view was looked at in tests only. (#184, #185)
+- PRINCIPLES.md: from Claude Code 2.1.339 on, Claude Code runs the mod's code several times slower than 2.1.337 and earlier did, and the mod's own code is the same. On one machine a frame of the terminal picture took 11.7 ms on 2.1.337 and 78.0 ms on 2.1.339, and in a session in kitty the picture cost about four times the processor time; the braille map's frame stays under a millisecond. Why is not known. With `terminalView: picture` on a slow machine the map may move less evenly than before; `frameRate` under 5 lowers what it costs. The budgets of two timing tests went up with it, a frame's from 100 ms to 400 ms and a line of brackets' from 20 ms to 60 ms. (#187)
 
 ## 0.16.0 (2026-12-07)
 
