@@ -258,8 +258,10 @@ const timed = (times: number, work: (i: number) => void): number => {
 }
 
 // Many times the measured figures, as the other budgets are: 1 ms to read a drawing, 20 ms for a frame at work.
+// A frame had 100 ms until Claude Code 2.1.339, which runs this code several times slower than 2.1.337 did: 11.7 ms a
+// frame became 78.0 ms on an Apple M1 Pro, and a CI runner took 114 to 197 ms on the days it was read (2026-12-20).
 const READING_BUDGET_MS = 20
-const FRAME_BUDGET_MS = 100
+const FRAME_BUDGET_MS = 400
 
 const ORDINARY: [string, Record<string, unknown>][] = [
   ['Bash', { command: 'cd /a/b && sudo env X=1 git -C dir push origin main | tee out.log; find . -name "*.ts" -exec grep -l foo {} +', description: 'Push' }],
