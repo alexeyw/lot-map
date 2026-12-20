@@ -164,13 +164,16 @@ export function terminalPicture(setup: Setup): Picture | undefined {
   return { setup: pictureSetup, shown: undefined, timer: undefined, showsPictures: undefined, isSchemeUnknown: setup.theme === 'auto', keepsFrames: undefined, sent: undefined, given: undefined }
 }
 
+/** A map as the pane draws it, and the rows of the pane it takes: the list under it gets what is left. No rows for a line that stands in a map's place. */
+export type Drawn = { map: RenderElement; rows: number }
+
 /** The picture above the rows for this board; its loop then keeps it moving. None in a pane too narrow, or a terminal that shows no pictures; in iTerm2 before 3.7.8, a line saying why there is none. */
-export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, picture: Picture): Promise<RenderElement | undefined> {
+export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, picture: Picture): Promise<Drawn | undefined> {
   if (picture.keepsFrames === undefined) picture.keepsFrames = await keepsFrames($)
   if (picture.keepsFrames) {
     // No picture and no loop: one line in its place says why the rows stand alone.
     const { Text } = $.ui.resolve(e)
-    return <Text dimColor>{picture.setup.t.noPictureHere}</Text>
+    return { map: <Text dimColor>{picture.setup.t.noPictureHere}</Text>, rows: 0 }
   }
   if (picture.showsPictures === false) return undefined
   await settleScheme($, picture)
@@ -207,15 +210,8 @@ export async function drawPicture($: EngineInterface, e: RenderInputOf<'Pane', '
   const fastest = fastestFor(setup)
   const next = held === undefined ? paced(setup, nextChangeIn(scene, 0, endlessEvery(0, busy, fastest), fastest), sizeOf(source)) : wait
   schedule($, picture, picture.showsPictures || held !== undefined ? next : Math.min(PROBE_MS, next ?? PROBE_MS), () => tick($, picture))
-  return (
-    <Image
-      key={MAP_KEY}
-      source={source}
-      columns={columns}
-      rows={Math.max(1, Math.round(columns * perColumn))}
-      alt={`${setup.t.title}. ${describeNow(board, setup.t)}`}
-    />
-  )
+  const rows = Math.max(1, Math.round(columns * perColumn))
+  return { map: <Image key={MAP_KEY} source={source} columns={columns} rows={rows} alt={`${setup.t.title}. ${describeNow(board, setup.t)}`} />, rows }
 }
 
 /** The next frame of the drawing on show, in place of the last; then the one after, when it will look different. */
@@ -265,7 +261,7 @@ export function terminalBraille(setup: Setup): Braille | undefined {
 }
 
 /** The braille map above the rows for this board; its loop then keeps it moving. None in a pane too small to read it in. */
-export async function drawBraille($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, braille: Braille): Promise<RenderElement | undefined> {
+export async function drawBraille($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, braille: Braille): Promise<Drawn | undefined> {
   await settleScheme($, braille)
   const { setup } = braille
   const size = brailleSize(e.props.bodyColumns, e.props.scroll.bodyRows)
@@ -277,7 +273,7 @@ export async function drawBraille($: EngineInterface, e: RenderInputOf<'Pane', '
   braille.shown = { board, pane: e.requestId, ...size, drawnAt: now }
   // This frame goes with the drawing; the loop sends the rest, and none while nothing on the map moves.
   schedule($, braille, nextFrameIn(board, now, setup), () => frame($, braille))
-  return <Raster key={MAP_KEY} columns={size.columns} rows={size.rows} cells={packCells(paintBraille(board, now, setup, size.columns, size.rows))} />
+  return { map: <Raster key={MAP_KEY} columns={size.columns} rows={size.rows} cells={packCells(paintBraille(board, now, setup, size.columns, size.rows))} />, rows: size.rows }
 }
 
 /** The board on show as it looks now, in place of the last frame; then the one after, when it will look different. */
@@ -310,7 +306,7 @@ export function terminalMap(setup: Setup): TerminalMap {
 }
 
 /** The map above the rows for this board, or none: with `terminalView` on `text`, in a pane too small, or where the picture cannot show. */
-export async function drawTerminalMap($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, map: TerminalMap): Promise<RenderElement | undefined> {
+export async function drawTerminalMap($: EngineInterface, e: RenderInputOf<'Pane', 'terminal'>, board: Board, now: number, map: TerminalMap): Promise<Drawn | undefined> {
   if (map.picture !== undefined) return drawPicture($, e, board, now, map.picture)
   if (map.braille !== undefined) return drawBraille($, e, board, now, map.braille)
   return undefined
