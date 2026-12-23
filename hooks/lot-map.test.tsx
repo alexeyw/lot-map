@@ -3121,6 +3121,62 @@ test('what stands inside ${ } and in the index of an array is neither a comment,
   expect(station('cat a ${X; curl https://x.io')).toBe('web')
 })
 
+test('a line stands on Files only when the commands inside its words work on files too', () => {
+  const station = (command: string, setup = STRANGER): string => classify('Bash', { command }, setup).station
+  // Each line was run in bash, the two with a `case` in zsh, with a stand-in for `make` that says whether it was called.
+  for (const line of [
+    'cat $(make x)',
+    'cat "$(ls; make x)"',
+    'cat `make x`',
+    'cat "a`make x`"',
+    'diff <(make x) a',
+    'cat a > >(make x)',
+    'X=$(make x); cat a',
+    'cat ${X:-$(make x)}',
+    'for i in $(make x); do cat a; done',
+    'cat $(cat $(make x))',
+    "bash -c 'cat $(make x)'",
+    'bash -c "cat \\$(make x)"',
+    'find . -name "$(make x)"',
+    'A=($(make x)); cat a',
+    'cat $(( $(make x) + 1 ))',
+    'cat $( (cd .; make x) )',
+    'cat $(sudo make x)',
+    "cat $(bash -c 'make x')",
+    'cat $(case a in a) make x;; esac)',
+    'cat $(for i in 1; do case $i in 1) make x;; esac; done)',
+  ]) expect([line, station(line)]).toEqual([line, 'shell'])
+  // Nothing but files and words that say nothing either way, or no command at all: a text, a comment, a sum, a list.
+  for (const line of [
+    'cat $(ls a)',
+    'cat "$(dirname x)/a"',
+    'cat "$(cd x && pwd)/a"',
+    'diff <(sort a) <(sort b)',
+    'cat $(<a)',
+    "cat $(bash -c 'ls a')",
+    "cat '$(make x)'",
+    'cat "\\$(make x)"',
+    'cat "<(make x)"',
+    "cat $'$(make x)'",
+    'cat a # $(make x)',
+    'head -n $((1+2)) a',
+    'head -n $(( (1+2)*2 )) a',
+    'head -n "$(( $(wc -l < a) / 2 ))" a',
+    'cat "$(head -n $((1+2)) a)"',
+    'A=(make x); cat a',
+    'grep "a$(echo make)" a',
+  ]) expect([line, station(line)]).toEqual([line, 'files'])
+  // A program the person put on Files is about files there as well; one inside that reaches the network still leads.
+  expect(station('cat $(mytool x)', setupFrom({ commandStations: ['mytool=files'] }))).toBe('files')
+  expect(station('cat $(mytool x)')).toBe('shell')
+  expect(station('cat $(make x; curl https://x.io)')).toBe('web')
+  // PowerShell runs what stands in `$( )` too; a value there is no command.
+  const ps = (command: string): string => classify('PowerShell', { command }, STRANGER).station
+  expect(ps('Get-Content "$(make x)"')).toBe('shell')
+  expect(ps('Get-Content "$($f.Name).txt"')).toBe('files')
+  expect(ps('Get-Content "$(Resolve-Path x)"')).toBe('files')
+})
+
 test('a redirection to /dev/tcp or /dev/udp is Network: the shell opens the connection itself', () => {
   const station = (command: string, setup = STRANGER): string => classify('Bash', { command }, setup).station
   for (const line of [

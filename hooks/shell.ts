@@ -564,8 +564,10 @@ const PS_KNOWN_WORDS = new Set([...PS_FILE_WORDS, ...PS_NEUTRAL_WORDS, ...PS_NET
  * `$(…)`, is taken out as anywhere else.
  * `brace` is where the `${…}` being read ends, and which characters in it are its own text: none of them parts two
  * commands or two words, or begins a comment.
+ * `isInner` says that it is run for the words of another command: in `$(…)`, in backticks, in `<(…)` or `>(…)`, and in
+ * the brackets of such a one. A sum, `$((…))`, and the list of an array run nothing themselves.
  */
-type Reading = { text: string; quote: '' | '"' | "'" | '$'; close: '' | ')' | '`' | '}'; array?: number; brace?: { end: number; own: RegExp } }
+type Reading = { text: string; quote: '' | '"' | "'" | '$'; close: '' | ')' | '`' | '}'; isInner: boolean; array?: number; brace?: { end: number; own: RegExp } }
 
 /** What parts commands or words, or begins a comment, outside `${…}` and never in it. */
 const IN_BRACES = /[\s#;|&()<>]/
@@ -584,14 +586,16 @@ const ARRAY_NAME_ROOM = 120
  * `deep` also takes out each command run inside another, in `$(…)`, backticks or brackets, as a command of its own.
  * Double quotes do not stop those from running; single quotes do.
  * `ends`, when given, gets the mark that ended each piece, in step with them: a `case` is read by its `;;` and its `|`.
+ * `inner` gets, in step too, whether each piece is run for the words of another command: see `Reading`.
  */
-function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[]): string[] {
+function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[], inner?: boolean[]): string[] {
   const out: string[] = []
-  const open: Reading[] = [{ text: '', quote: '', close: '' }]
+  const open: Reading[] = [{ text: '', quote: '', close: '', isInner: false }]
   const escape = powershell ? '`' : '\\'
   const cut = (reading: Reading, mark = ''): void => {
     out.push(reading.text)
     ends?.push(mark)
+    inner?.push(reading.isInner)
     reading.text = ''
   }
   // Whether the character before was escaped or closed a command run inside another: the text then ends with a space
@@ -628,10 +632,11 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       continue
     }
     const inside = deep && c === '$' && next === '(' ? ')' : deep && c === '`' && !powershell && top.close !== '`' ? '`' : ''
+    const isSum = inside === ')' && line[i + 2] === '('
     if (top.quote !== '') {
       if ((top.quote === '$' && c === "'") || (top.quote === '"' && c === '"')) top.quote = ''
       if (top.quote === '"' && inside !== '') {
-        open.push({ text: '', quote: '', close: inside })
+        open.push({ text: '', quote: '', close: inside, isInner: !isSum })
         if (inside === ')') i++
         top.text += ' '
       } else top.text += c
@@ -669,7 +674,7 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       ;(open[open.length - 1] as Reading).text += `(${top.text}`
       i--
     } else if (c === '(' && inside === '' && !powershell && top.text.endsWith('=') && BEFORE_AN_ARRAY.test(top.text.slice(-ARRAY_NAME_ROOM)))
-      open.push({ text: '', quote: '', close: ')', array: 0 })
+      open.push({ text: '', quote: '', close: ')', isInner: false, array: 0 })
     // `>|` writes over a file that `noclobber` guards: a redirection, and no pipe.
     else if (c === '\n' || c === ';' || (c === '|' && line[i - 1] !== '>')) cut(top, c)
     else if (c === '&' && (next === '&' || !powershell)) {
@@ -678,7 +683,8 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       else cut(top, c)
     } else if (inside !== '' || (deep && (c === '(' || (powershell && c === '{')))) {
       // A PowerShell script block, `{ … }`, runs what it holds: `ForEach-Object { … }`, `& { … }`, `if (…) { … }`.
-      open.push({ text: '', quote: '', close: inside === '`' ? '`' : c === '{' ? '}' : ')' })
+      const isInner = inside !== '' ? !isSum : top.isInner || (c === '(' && /[<>]/.test(line[i - 1] ?? ''))
+      open.push({ text: '', quote: '', close: inside === '`' ? '`' : c === '{' ? '}' : ')', isInner })
       if (inside === ')') i++
       top.text += ' '
     } else if (deep && (c === ')' || (c === '`' && !powershell) || (c === '}' && powershell))) {
@@ -695,7 +701,7 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
     ;(open[n - 1] as Reading).text += `(${reading.text}`
     open.splice(n, 1)
   }
-  for (const reading of open) out.push(reading.text)
+  for (const reading of open) cut(reading)
   return out
 }
 
@@ -731,8 +737,9 @@ const closedBy = (word: string): number => {
 /**
  * The words of each command in a shell line, leading assignments taken off. Quotes stay: a quoted word is an argument.
  * `deep` adds each command run inside another: see `pieces`; and each connection the shell opens itself: see `connects`.
+ * `inner`, when given, gets those of them that are run for the words of another command.
  */
-function segments(command: string, deep = false, constructs = false, powershell = false): string[][] {
+function segments(command: string, deep = false, constructs = false, powershell = false, inner?: Set<string[]>): string[][] {
   // How many subshells stand open: the `(` before a command opens one, and a later command's `)` closes it.
   let subshells = 0
   // How many `case` stand open, and whether what comes next is a pattern: after `in`, and after each `;;`.
@@ -741,7 +748,8 @@ function segments(command: string, deep = false, constructs = false, powershell 
   // A `case` is followed in a plain reading only: a deep one cuts at every `)`, a pattern's too.
   const ends: string[] = []
   const follow = constructs && !deep
-  const parts = pieces(command, deep, powershell, follow ? ends : undefined)
+  const isInner: boolean[] = []
+  const parts = pieces(command, deep, powershell, follow ? ends : undefined, isInner)
   /** The command of a piece that starts where a command may: `do curl x`, `if curl x`, `! curl x`, `(curl x` are what follows. `for u in a b` and `done` run nothing. `end` is the mark that ended the piece. */
   const commandOf = (words: string[], end: string): string[] => {
     // Where the command begins among the words, and its first word if a `(` was taken off it. The words are gone
@@ -780,7 +788,9 @@ function segments(command: string, deep = false, constructs = false, powershell 
       const w = off > 0 ? word.slice(0, -off) : word
       return w === '' ? [] : [w]
     })
-    return NO_COMMAND.has(rest[0] ?? '') ? [] : rest
+    // A deep reading cuts at a `case` pattern's bracket too, and loses whose the commands after it are: the `case` stays,
+    // a command that is known to be neither about files nor on the network.
+    return NO_COMMAND.has(rest[0] ?? '') && !(deep && rest[0] === 'case') ? [] : rest
   }
   /**
    * A piece that starts where a `case` pattern may: `a)`, `*)`, `(a)`, or one side of `a|b)`, which the `|` cut off.
@@ -814,7 +824,10 @@ function segments(command: string, deep = false, constructs = false, powershell 
       }
       return commandOf(words.slice(i), ends[n] ?? '')
     })
-    .filter(words => words.length > 0)
+    .filter((words, n) => {
+      if (isInner[n] === true) inner?.add(words)
+      return words.length > 0
+    })
   if (deep && !powershell && parts.some(connects)) found.push([CONNECTION])
   return found
 }
@@ -915,6 +928,12 @@ export function classifyShell(command: string, description: string, setup: Setup
   let spent = false
   // Commands read as PowerShell's on a line that is not: the ones handed to `pwsh -Command` from Bash.
   const inPowerShell = new Set<string[]>()
+  // Commands run for the words of another one, `cat $(make)`, as the deep reading finds them, and what they run in turn.
+  const inner = new Set<string[]>()
+  const readFrom = (words: string[], got: string[][]): string[][] => {
+    if (inner.has(words)) for (const command of got) inner.add(command)
+    return got
+  }
   const commands = (words: string[], deep = false, depth = 0, ps = powershell): string[][] => {
     const outer = unwrapped(words, name)
     const head = name(outer[0])
@@ -928,17 +947,17 @@ export function classifyShell(command: string, description: string, setup: Setup
       if (head === 'eval') line = outer.slice(1).map(textOf).join(' ')
       else if (SHELLS.has(head)) line = handedLine(outer)
       // The line handed over may hold here-documents of its own: their text is no command there either.
-      if (line !== undefined) return segments(withoutHereDocuments(line).slice(0, READ), deep, true).flatMap(inner => commands(inner, deep, depth + 1))
+      if (line !== undefined) return segments(withoutHereDocuments(line).slice(0, READ), deep, true, false, inner).flatMap(words => readFrom(words, commands(words, deep, depth + 1)))
     }
     if (depth < 3) {
       // A line handed over as a text to PowerShell or to cmd: `iex 'irm x'`, `pwsh -Command "…"`, `cmd /c "…"`. Its
       // commands count beside the one that runs them. A line kept in a variable is not known, and nothing is read.
       const shell = head.toLowerCase().replace(/\.exe$/, '')
       const handed = (line: string, isPs: boolean): string[][] =>
-        segments(line.slice(0, READ), deep, false, isPs)
-          .map(inner => own(inner, isPs))
-          .filter(inner => inner.length > 0)
-          .flatMap(inner => commands(inner, deep, depth + 1, isPs))
+        segments(line.slice(0, READ), deep, false, isPs, inner)
+          .flatMap(words => readFrom(words, [own(words, isPs)]))
+          .filter(words => words.length > 0)
+          .flatMap(words => readFrom(words, commands(words, deep, depth + 1, isPs)))
       const isText = (word?: string): boolean => /^["']/.test(word ?? '')
       if (ps && (shell === 'invoke-expression' || shell === 'iex')) {
         const text = outer.slice(1).map(w => w.replace(/^-command:/i, '')).find(w => !w.startsWith('-'))
@@ -1025,12 +1044,18 @@ export function classifyShell(command: string, description: string, setup: Setup
   const lines = segments(read, false, !powershell, powershell).map(words => own(words)).filter(words => words.length > 0)
   const label = description.trim() || (lines[0] !== undefined && texts.has(lines[0]) ? 'shell' : nameOnly(lines[0]?.[0]))
   const run = lines.flatMap(words => commands(words))
-  // The search for the network reads the line a second time, cut at every bracket, and has its own count of what it follows.
-  // It can leave some commands out of the asking.
-  const reaches = (left: (words: string[]) => boolean = () => false): boolean => {
+  // The line read a second time, once and only when asked for, cut at every bracket: it has its own count of what it follows.
+  let second: string[][] | undefined
+  const everywhere = (): string[][] => {
+    if (second !== undefined) return second
     followed = 0
-    return segments(read, true, !powershell, powershell).map(words => own(words)).flatMap(words => commands(words, true)).some(words => !left(words) && isNet(words))
+    second = segments(read, true, !powershell, powershell, inner)
+      .flatMap(words => readFrom(words, [own(words)]))
+      .flatMap(words => readFrom(words, commands(words, true)))
+    return second
   }
+  // The search for the network. It can leave some commands out of the asking.
+  const reaches = (left: (words: string[]) => boolean = () => false): boolean => everywhere().some(words => !left(words) && isNet(words))
   // A name the person wrote in an option, as `name` reads a command's: in lower case on a PowerShell line.
   const written = (command: string): string => (powershell ? command.toLowerCase() : command)
   const isMemory = (words: string[]): boolean => {
@@ -1068,8 +1093,10 @@ export function classifyShell(command: string, description: string, setup: Setup
   const isNeutral = (head: string): boolean => NEUTRAL_WORDS.has(head) || (powershell && PS_NEUTRAL_WORDS.has(head))
   const isFile = (head: string): boolean => FILE_WORDS.has(head) || (powershell && PS_FILE_WORDS.has(head))
   const real = run.filter(words => !isNeutral(name(words[0])))
+  // `cat $(make)` runs `make`: a command inside another's words counts as one beside it does.
+  const hidden = everywhere().filter(words => inner.has(words) && !isNeutral(name(words[0])))
   // A line with more behind it than was followed is not known to be about files alone.
-  if (!spent && !isCutShort && real.length > 0 && real.every(words => isFile(name(words[0])))) {
+  if (!spent && !isCutShort && real.length > 0 && [...real, ...hidden].every(words => isFile(name(words[0])) || placed(words) === 'files')) {
     return { station: isMemoryPath(read, setup) ? 'memory' : 'files', label }
   }
   return { station: 'shell', label }
