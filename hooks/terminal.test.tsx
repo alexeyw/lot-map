@@ -1,7 +1,8 @@
 // The map's picture in a terminal: the painter that makes it, and the pane that shows it to a person who asked for it.
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { test } from '../tests/kit'
 import type { Board, Entry } from '../types'
 import { TRAIL_FADE_MS, TRAIL_HOLD_MS, drawMap, setupFrom } from './map'
 import { MAX_IMAGE_BYTES, fromBase64, imageSource } from './png'

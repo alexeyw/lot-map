@@ -1,5 +1,5 @@
 // `contextCost`: what each call added to the context, on its row on every surface and as each station's sum on every drawing.
-import { expect, test } from 'claude-code/testing'
+import { expect } from 'claude-code/testing'
 
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { charged, stepCosts } from './cost'
@@ -7,6 +7,7 @@ import type { Called } from './cost'
 import { STATIONS, drawMap, formatTokens, foldRows, setupFrom } from './map'
 import { hasGlyph, paint } from './raster'
 import { parseMap } from './scene'
+import { test } from '../tests/kit'
 import type { Board, Entry } from '../types'
 
 // The tests of cost print their figures. The types a mod is checked against have no console, so the tests name it.

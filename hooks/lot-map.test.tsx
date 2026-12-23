@@ -1,11 +1,13 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { test } from '../tests/kit'
 import type { Board } from '../types'
 import type { Entry } from '../types'
 import { paintBraille, rowsOf, sumsFit } from './braille'
 import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, describeNow, drawMap, firstLine, foldRows, formatMs, formatTokens, keepNewest, memoryIds, nowParts, routeOf, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
-import { folderKey, idOf, newId, pathInOldKey } from './board'
+import { FOLDERS_KEPT, folderKey, keepModel, lastModelIn, markInOldKey, modelsOf } from './models'
+import { idOf, newId } from './board'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { stepStatus } from './ended'
@@ -807,7 +809,8 @@ test('the model\'s name is kept cleaned, as it is drawn: nothing but plain text 
   })
   await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true })
   for await (const _ of $.turn.step({ turnId: 't1', index: 0, model: `claude\u0007-x\n${'y'.repeat(200)}`, messageCount: 1 } as never)) void _
-  const stored = String(kept.get(`model:${folderKey('/w')}`))
+  const stored = String(modelsOf(kept.get('lastModels')).get(folderKey('/w')))
+  expect(JSON.stringify(kept.get('lastModels'))).toContain(JSON.stringify(stored))
   expect(stored.length).toBeLessThanOrEqual(60)
   expect(/[\u0000-\u001f]/.test(stored)).toBe(false)
   expect(stored.startsWith('claude')).toBe(true)
@@ -833,18 +836,23 @@ test('a folder\'s mark stands for its path: sixteen hex digits, the same for the
   expect(new Set(paths.map(folderKey)).size).toBe(paths.length)
   // The two halves are two sums, not one written twice.
   for (const path of paths) expect(folderKey(path).slice(0, 8)).not.toBe(folderKey(path).slice(8))
-  expect(pathInOldKey(`model:${home}`)).toBe(home)
-  expect(pathInOldKey(`model:${folderKey(home)}`)).toBeUndefined()
-  for (const other of ['mapZoom', 'paneMin', 'offSessions', 'model']) expect(pathInOldKey(other)).toBeUndefined()
+  // An earlier version's key holds the path or the mark, and stands for the same folder either way.
+  expect(markInOldKey(`model:${home}`)).toBe(folderKey(home))
+  expect(markInOldKey(`model:${folderKey(home)}`)).toBe(folderKey(home))
+  for (const other of ['mapZoom', 'paneMin', 'offSessions', 'lastModels', 'model']) expect(markInOldKey(other)).toBeUndefined()
 })
 
-test('no folder\'s path stays in the store: what an earlier version kept under a path is moved to the folder\'s mark, for every folder', { options: OWN }, async ($, on) => {
+test('no folder\'s path stays in the store: what earlier versions kept, a key a folder, is moved to one list of marks', { options: OWN }, async ($, on) => {
   const kept = fakeStore(on as never)
   const here = '/Users/someone/work/secret-project'
   const there = '/Users/someone/other'
   kept.set(`model:${here}`, 'claude-opus-5-5')
   kept.set(`model:${there}`, `claude\u0007-x\n${'y'.repeat(200)}`)
   kept.set('model:/Users/someone/third', { not: 'a name' })
+  // From 0.16.0 on the key held the mark; where a folder has both, the mark's is the newer.
+  kept.set(`model:${folderKey('/x')}`, 'claude-haiku-5-5')
+  kept.set('model:/both', 'claude-opus-5-5')
+  kept.set(`model:${folderKey('/both')}`, 'claude-sonnet-5-6')
   kept.set('mapZoom', 0.75)
   kept.set('paneMin', true)
   kept.set('offSessions', ['s1'])
@@ -857,12 +865,17 @@ test('no folder\'s path stays in the store: what an earlier version kept under a
 
   expect([...kept.keys()].filter(key => /[/\\]/.test(key))).toEqual([])
   expect([...kept.keys()].some(key => key.includes('someone'))).toBe(false)
-  expect(kept.get(`model:${folderKey(here)}`)).toBe('claude-opus-5-5')
-  const other = String(kept.get(`model:${folderKey(there)}`))
+  expect([...kept.keys()].filter(key => key.startsWith('model:'))).toEqual([])
+  const models = modelsOf(kept.get('lastModels'))
+  // In the order they were made, so that the newest are the last to be forgotten.
+  expect([...models.keys()]).toEqual([here, there, '/x', '/both'].map(folderKey))
+  expect(models.get(folderKey(here))).toBe('claude-opus-5-5')
+  expect(models.get(folderKey('/both'))).toBe('claude-sonnet-5-6')
+  const other = String(models.get(folderKey(there)))
   expect(other.length).toBeLessThanOrEqual(60)
   expect(/[\u0000-\u001f]/.test(other)).toBe(false)
   // What was no name is dropped with its key, and the rest of the store is as it was.
-  expect(kept.has(`model:${folderKey('/Users/someone/third')}`)).toBe(false)
+  expect(models.has(folderKey('/Users/someone/third'))).toBe(false)
   expect(kept.get('mapZoom')).toBe(0.75)
   expect(kept.get('paneMin')).toBe(true)
   expect(kept.get('offSessions')).toEqual(['s1'])
@@ -872,7 +885,8 @@ test('no folder\'s path stays in the store: what an earlier version kept under a
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /→/ }))?.text).toContain('opus 5.5 → fable 5.2')
   await ui.unmount()
-  expect(kept.get(`model:${folderKey(here)}`)).toBe('claude-fable-5-2')
+  // The folder just used is the newest of the list.
+  expect([...modelsOf(kept.get('lastModels'))].at(-1)).toEqual([folderKey(here), 'claude-fable-5-2'])
 })
 
 test('a store that cannot be listed still gives the last model, from the mark or from the path an earlier version used', { options: OWN }, async ($, on) => {
@@ -890,7 +904,44 @@ test('a store that cannot be listed still gives the last model, from the mark or
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /→/ }))?.text).toContain('opus 5.5 → fable 5.2')
   await ui.unmount()
-  expect(kept.get(`model:${folderKey('/w')}`)).toBe('claude-fable-5-2')
+  expect(kept.get('lastModels')).toEqual([[folderKey('/w'), 'claude-fable-5-2']])
+})
+
+test('the last models are held to two hundred folders, the one not used for the longest forgotten first', async ($, on) => {
+  const kept = fakeStore(on as never)
+  let writes = 0
+  const put = kept.set.bind(kept)
+  Object.defineProperty(kept, 'set', { value: (key: string, value: unknown) => (writes++, put(key, value)) })
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.step', async function* () {
+    return { turnId: 't1', index: 0, answer: '', toolUses: [] } as never
+  })
+  // What 0.16.3 left behind on a machine of many worktrees: a key for each, in the order they were made.
+  for (let i = 0; i < 350; i++) kept.set(`model:${folderKey(`/tree/${i}`)}`, 'claude-opus-5-5')
+  kept.set('lastModels', [[folderKey('/known'), 'claude-opus-5-5'], 'no pair', [folderKey('/odd')], ['/a/path', 'claude-opus-5-5'], [folderKey('/odd'), 7]])
+  const session = async (cwd: string, steps: number): Promise<void> => {
+    await $.session.start({ cwd, surface: 'desktop', isInteractive: true })
+    for (let i = 0; i < steps; i++) for await (const _ of $.turn.step(stepOn('claude-opus-5-5'))) void _
+  }
+  await session('/tree/300', 1)
+  const marks = (): string[] => [...modelsOf(kept.get('lastModels')).keys()]
+  expect([...kept.keys()]).toEqual(['lastModels'])
+  expect(marks().length).toBe(FOLDERS_KEPT)
+  // The newest of the old ones found room; the folder this version knew kept its place; the one used now is the last.
+  expect(marks()[0]).toBe(folderKey('/tree/151'))
+  expect(marks().slice(-2)).toEqual([folderKey('/known'), folderKey('/tree/300')])
+  // Once kept, a step writes nothing more.
+  const before = writes
+  for (let i = 0; i < 5; i++) for await (const _ of $.turn.step(stepOn('claude-opus-5-5'))) void _
+  expect(writes).toBe(before)
+  // A new folder takes the place of the one not used for the longest.
+  await keepModel(storeOf(kept), '/new', 'claude-opus-5-5')
+  expect(marks().length).toBe(FOLDERS_KEPT)
+  expect(marks().includes(folderKey('/tree/151'))).toBe(false)
+  expect(marks().at(-1)).toBe(folderKey('/new'))
+  expect(await lastModelIn(storeOf(kept), '/tree/300')).toBe('claude-opus-5-5')
+  expect(await lastModelIn(storeOf(kept), '/tree/2')).toBeUndefined()
 })
 
 test('what an earlier version stored is declined', { options: OWN }, async ($, on) => {
@@ -938,7 +989,8 @@ test('a broken board never stops a model step', async ($, on) => {
   expect(seen).toEqual([{ kind: 'text', index: 0, text: 'дошло' }])
 })
 
-test('the end of a turn settles a call that never reported back', { options: OWN }, async ($, on) => {
+// A stream left running makes the kit wait at every call after it: the time allowed here, and in the four like it, is for that.
+test('the end of a turn settles a call that never reported back', { options: OWN, timeoutMs: 30_000 }, async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
   on('turn.complete', () => ({ text: '' }))
   on('turn.step', async function* () {
@@ -1493,6 +1545,35 @@ test('a message that only looks like a task\'s notification is a message: it clo
   expect(await running()).toBe(false)
 })
 
+test('a notification pasted before other messages closes no task when its turn comes, however many were sent after it', { options: OWN }, async ($, on) => {
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }) as never)
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b9' } }) as never)
+  let kept: Board = { entries: [], counts: {} }
+  on('state.set', ((_: unknown, e: { value?: { value?: Board } }, next: (e: unknown) => unknown) => ((kept = e.value?.value ?? kept), next(e))) as never)
+  await $.tool.call({ tool: 'Bash', command: 'sleep 600', description: 'Ждать сборку', run_in_background: true })
+  const status = (): string | undefined => kept.entries.find(e => e.task === 'b9')?.status
+  const messages = (): number => kept.entries.filter(e => e.station === 'you').length
+  const typed = (text: string): Promise<unknown> => $.prompt.submit({ text, origin: { kind: 'composer' } } as never)
+  let turns = 0
+  const starts = (text: string): Promise<unknown> => $.turn.start({ text, turnId: `t${++turns}` } as never)
+
+  // Sent while a turn runs, each waits for its own: a notice out of a log, a word, the notice again, and one for another task.
+  for (const text of [NOTICE('b9', 'failed'), 'and this?', NOTICE('b9', 'failed'), NOTICE('other', 'completed')]) await typed(text)
+  for (const text of [NOTICE('b9', 'failed'), 'and this?', NOTICE('b9', 'failed'), NOTICE('other', 'completed')]) await starts(text)
+  expect(status()).toBe('run')
+  expect(messages()).toBe(4)
+
+  // One delivered into the running turn starts none of its own. The task's real word closes the row all the same, and
+  // the turn it starts is no message.
+  await typed(NOTICE('b9', 'failed'))
+  await $.prompt.submit({ text: NOTICE('b9', 'failed'), origin: { kind: 'task-notification' } } as never)
+  expect(status()).toBe('err')
+  await starts(NOTICE('b9', 'failed'))
+  expect(messages()).toBe(4)
+})
+
 test('a prompt that says nothing of where it comes from is a message too: a notification pasted into it closes no task', { options: OWN }, async ($, on) => {
   on('clock.now', () => ({ value: 1_000_000 }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
@@ -1639,6 +1720,10 @@ test('the line of now names the model once: not at its right while a model step 
   expect(stringsFor('ru').idle).toBe('Ожидание')
 })
 
+/** An engine with a store alone, for the functions that take one. */
+const storeOf = (kept: Map<string, unknown>): never =>
+  ({ store: { get: async (key: string) => kept.get(key), set: async (key: string, value: unknown) => void kept.set(key, value), delete: async (key: string) => void kept.delete(key), keys: async () => [...kept.keys()] } }) as never
+
 /** The plugin's store, kept in memory as the engine keeps it in a file. */
 function fakeStore(on: (pattern: never, hook: never) => void): Map<string, unknown> {
   const kept = new Map<string, unknown>()
@@ -1736,7 +1821,7 @@ async function stepOfSubagent($: any): Promise<void> {
   await $.turn.step({ ...stepOn('claude-haiku-5-5'), turnId: 't2', agentId: 'a1' } as never)[Symbol.asyncIterator]().next()
 }
 
-test('with subagentNames a subagent\'s step says which subagent it is, by its description and nothing else of the spawn', { options: { subagentNames: true } }, async ($, on) => {
+test('with subagentNames a subagent\'s step says which subagent it is, by its description and nothing else of the spawn', { options: { subagentNames: true }, timeoutMs: 30_000 }, async ($, on) => {
   beneathAStep(on)
   let arrived: unknown
   on('agent.spawn', ((_: unknown, e: unknown) => ((arrived = e), { model: 'claude-haiku-5-5', agentId: 'a1' })) as never)
@@ -1753,7 +1838,7 @@ test('with subagentNames a subagent\'s step says which subagent it is, by its de
   await ui.unmount()
 })
 
-test('without subagentNames a subagent\'s step says only that it is one', async ($, on) => {
+test('without subagentNames a subagent\'s step says only that it is one', { timeoutMs: 30_000 }, async ($, on) => {
   beneathAStep(on)
   on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'a1' }) as never)
   await $.agent.spawn(SPAWN as never)
@@ -1765,7 +1850,7 @@ test('without subagentNames a subagent\'s step says only that it is one', async 
   await ui.unmount()
 })
 
-test('with subagentNames a refused spawn comes back as it was written, and a subagent nobody named is a subagent', { options: { subagentNames: true } }, async ($, on) => {
+test('with subagentNames a refused spawn comes back as it was written, and a subagent nobody named is a subagent', { options: { subagentNames: true }, timeoutMs: 30_000 }, async ($, on) => {
   beneathAStep(on)
   on('agent.spawn', () => ({ deny: 'not now' }) as never)
   expect(await $.agent.spawn(SPAWN as never)).toEqual({ deny: 'not now' } as never)
@@ -3326,6 +3411,40 @@ test('Claude Code fetching a plugin, a marketplace or itself is on Network', () 
   for (const c of ['claude plugin validate .', 'claude plugin test .', 'claude plugin marketplace list', 'claude plugin list', 'claude --version']) {
     expect([c, stationOf(c)]).toEqual([c, 'shell'])
   }
+})
+
+test('a command seldom used is on Network where it reaches the network, and only there', () => {
+  // Each line with the station it has, and what stands beside it: the same command, or one like it, that reaches nothing.
+  for (const [net, not] of [
+    ['git lfs pull', 'git lfs ls-files'], ['git submodule add https://x.io/a', 'git submodule status'], ['git remote prune origin', 'git remote -v'],
+    ['git remote show origin', 'git remote show'], ['git -C dir remote show origin', 'git remote show -n origin'], ['git archive --remote=git@x.io:a.git HEAD', 'git archive HEAD'],
+    ['go mod tidy', 'go mod graph'], ['cargo add serde', 'cargo build'], ['gem install x', 'gem list'], ['bundle', 'bundle exec rspec'], ['bundle install', 'bundle info x'],
+    ['composer install', 'composer dump-autoload'], ['dotnet restore', 'dotnet build'], ['dotnet tool install x', 'dotnet tool list'], ['pod install', 'pod --version'],
+    ['flutter pub get', 'flutter test'], ['dart pub add x', 'dart format .'], ['apk add curl', 'apk info'], ['dnf install -y x', 'dnf list'], ['yum -y update', 'yum list'],
+    ['pacman -Syu', 'pacman -Ss vim'], ['pacman --noconfirm -S vim', 'pacman -Qi vim'], ['rustup toolchain install nightly', 'rustup show'], ['nvm install 22', 'nvm use 22'],
+    ['psql -h db -c "select 1"', 'psql mydb -c "select 1"'], ['psql "postgres://u@db/x"', 'psql --help'], ['mysql --host=db x', 'mysql x'], ['redis-cli -h db ping', 'redis-cli ping'],
+    ['docker run --pull always alpine ls', 'docker run alpine ls'], ['docker run --pull=always alpine', 'docker run --pull never alpine'], ['docker build --pull .', 'docker build .'], ['docker compose build --pull', 'docker compose build'], ['docker image pull alpine', 'docker image ls'],
+    ['uv run --with requests x.py', 'uv run x.py'], ['uv run --with=requests x.py', 'uv run --offline --with requests x.py'],
+    ['ansible-playbook site.yml', 'ansible-lint site.yml'], ['ssh-keyscan x.io', 'ssh-keygen -t ed25519'], ['rclone copy a b:c', 'make copy'], ['socat - TCP:h:80', 'make listen'], ['glab mr list', 'make list'],
+  ] as const) expect([net, stationOf(net), not, stationOf(not)]).toEqual([net, 'web', not, 'shell'])
+  // By name, not by what stands in a text: a program known here is a label, a word of a value is none.
+  expect(classify('Bash', { command: 'psql -h db -c "curl"' }, STRANGER).label).toBe('psql')
+})
+
+test('a command behind a rarer wrapper, or handed over as a text, is read as the command it runs', () => {
+  for (const [command, station] of [
+    ['setsid curl x', 'web'], ['setsid -f cat f', 'files'], ['strace -f -e trace=open -o log curl x', 'web'], ['busybox wget x', 'web'], ['busybox ls', 'files'],
+    ['flock /tmp/l curl x', 'web'], ['flock -w 5 /tmp/l cat f', 'files'], ["flock /tmp/l -c 'curl x'", 'web'], ["flock -n /tmp/l -c 'cat f'", 'files'], ['flock -n 9', 'shell'],
+    // This `-c` is python's, and its text is no line for a shell.
+    ["flock /tmp/l python -c 'curl x'", 'shell'],
+    ["su -c 'curl x'", 'web'], ["su deploy -c 'curl x'", 'web'], ["su - deploy --command 'cat f'", 'files'], ['su - deploy', 'shell'],
+    ['parallel -j 4 curl {} ::: a b', 'web'], ["parallel 'curl {}' ::: a b", 'web'], ['parallel "gzip {}" ::: a b', 'shell'],
+    ['coproc curl x', 'web'], ['coproc cat f', 'files'],
+    ['poetry run curl x', 'web'], ['poetry run pytest', 'shell'], ['pipenv run curl x', 'web'], ['bundle exec curl x', 'web'], ['uv run --python 3.12 curl x', 'web'], ['uv run curl.py', 'shell'],
+  ] as const) expect([command, stationOf(command)]).toEqual([command, station])
+  // The label is still the line's own first command.
+  expect(classify('Bash', { command: "su deploy -c 'curl x'" }, STRANGER).label).toBe('su')
+  expect(classify('Bash', { command: 'flock /tmp/l recall memory journal' }, SETUP)).toEqual({ station: 'memory', label: 'memory' })
 })
 
 test('a command that runs a package by its name may fetch it, and is on Network', () => {
