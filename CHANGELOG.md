@@ -2,6 +2,12 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.16.2 (2026-12-23)
+
+The first finding closed of an outside audit of 0.16.1. It is a vulnerability by [SECURITY.md](SECURITY.md), a label that held content, so it comes alone and first; the rest of the audit follows.
+
+- **Changed**, and fixed: a piece of a login or a password in a web address could be shown as its host, if it held both an `@` and one of `/`, `?`, `#` or a backslash, written as they are and not encoded. An address with an `@` past its first `/` can be read two ways, and now shows its scheme alone unless what stands before that `/` can only be a host: a name with a dot and with no `:` and no `@`, or an IPv6 address. So `https://example.com/users/@name` shows `example.com` as before, while `https://localhost/users/@name` and `https://user:word@example.com/users/@name` showed their host and now show `https`. One case is left, since nothing tells it from a host: a login with a dot in it and a `/` after the dot. Found by an outside auditor. (#190)
+
 ## 0.16.1 (2026-12-20)
 
 - Fixed: in a terminal, under the braille map or the picture (`terminalView`), the list could be taller than the pane had room for. The map takes its height from the pane, and the list under it was drawn whole, up to 16 rows, which under the braille map fits only from 39 rows of pane. The list now folds to the rows left under the map, and a call still running keeps the last row, as it does at 16. With no map the list keeps its 16 rows. Reported by mattt720, with the arithmetic. What he saw in Windows Terminal, the top of the map out of sight, was not reproduced: in kitty on macOS, on Claude Code 2.1.330 and 2.1.340, the pane shows its top and cuts the older rows. The picture view was looked at in tests only. (#184, #185)
