@@ -76,7 +76,7 @@ A pulse flies out when something starts and returns when it ends. Refusals and e
 - **How long.** Two clock hands grow around a station while a call runs: the inner one goes round in a minute, the outer one in ten.
 - **Background work.** A command sent to the background, a monitor, a background subagent or a workflow stays lit on its station after the turn that started it is over, with the clock hands growing, until the task reports that it ended, or Claude stops it. A task that failed leaves the red dot. The report itself is not shown as a message of yours.
 - **Several at once.** Calls that start together fly side by side, and the station carries their number, such as `×3`.
-- **What went wrong.** A red dot with a count stays on a station from an error or a refusal until your next message.
+- **What went wrong.** A red dot with a count stays on a station from an error or a refusal until your next message. A model request or a compaction that failed is one on Model, and a turn that ended in an error or in the model's refusal says so in the list, in place of `answer ready`. What you interrupt yourself is not counted.
 - **Memory.** It has a colour of its own. A solid pulse is a memory Claude asked for; a hollow one on a dashed line is what a hook brought unasked. Under the station, the plain number counts the first and `↓` the second.
 - **The context window.** The ring around the centre fills as the session goes, with the percentage above the name. It turns amber at 70% and red at 90%.
 - **A change of model.** The centre and the Model station ring for a few seconds, and the feed gets a row such as `opus 5.5 → fable 5.2`. This also happens when a session starts on a different model from the last session in the same folder.

@@ -2,11 +2,12 @@
 // drawing in `pane.tsx`, the sums of `contextCost` in `cost.ts`.
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Entry } from '../types'
+import type { Entry, Status } from '../types'
 import { background, begin, change, charge, contextOf, finish, folderKey, measuredWindow, kept, newId, pathInOldKey, quietly, settle } from './board'
 import { afterClose, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
 import { stepCosts } from './cost'
+import { stepStatus } from './ended'
 import { TASK_TOOLS, classify, clean, firstLine, keepNewest, memoryIds, setupFrom, shortModel, stopOf, taskNotice, taskOf } from './map'
 import type { Setup } from './map'
 import { ZOOMS, drawPane } from './pane'
@@ -202,8 +203,14 @@ export const register: Register = (on, options) => {
       // The model's name is drawn as text too: cleaned like a label before it is kept.
       ...(isMain ? { patch: { model: clean(e.model, 60), step: e.index + 1 } } : { agentId: e.agentId }),
     })
+    let status: Status = 'ok'
     try {
-      return yield* next(e)
+      const result = yield* next(e)
+      status = stepStatus(result, next.signal?.aborted === true)
+      return result
+    } catch (failure) {
+      if (next.signal?.aborted !== true) status = 'err'
+      throw failure
     } finally {
       if (isMain) {
         if (setup.contextWindow === 'compaction' && measuredFor !== e.model) {
@@ -213,10 +220,10 @@ export const register: Register = (on, options) => {
           compactionWindow = measured?.window
         }
         const context = await contextOf($, compactionWindow)
-        await finish($, id, 'ok', context.patch)
+        await finish($, id, status, context.patch)
         await charge($, costs.stepEnded(answered, context.tokens))
       } else {
-        await finish($, id, 'ok')
+        await finish($, id, status)
       }
     }
   })
@@ -225,6 +232,9 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) {
       // A subagent's loop is over: it leaves the agents station, and a call of its that never reported back is settled.
       const agentId = e.agentId
+      // Sent to the background, it closes its own row here, before the engine's report that it failed can: a loop that
+      // ended in an error or in the model's refusal is what that report calls failed, and one that was stopped is not.
+      if (e.reason === 'error' || e.reason === 'refusal') await settle($, agentId, 'err')
       await quietly(async () => {
         const now = await $.clock.now()
         await change($, b => ({
@@ -236,13 +246,20 @@ export const register: Register = (on, options) => {
     } else {
       // What the last step's calls added would show only in the next turn's first reading, beside the next message: none.
       costs.turnEnded()
-      await begin($, {
-        station: 'you',
-        label: e.isAborted ? t.turnAborted : t.answerReady,
-        status: e.isAborted ? 'err' : 'ok',
-        // The turn's length is the engine's own figure: the person's message may have left the board long before the answer.
-        ...(e.isAborted ? {} : { mark: 'done' as const, ...(Number.isFinite(e.durationMs) && e.durationMs > 0 ? { turnMs: e.durationMs } : {}) }),
-      })
+      // A turn that ended without an answer says which way. The fault is counted on Model, where the request failed.
+      if (e.isAborted) await begin($, { station: 'you', label: t.turnAborted, status: 'err' })
+      else if (e.reason === 'error') await begin($, { station: 'you', label: t.turnFailed, status: 'err' })
+      else if (e.reason === 'refusal') await begin($, { station: 'you', label: t.turnRefused, status: 'block' })
+      else {
+        await begin($, {
+          station: 'you',
+          label: t.answerReady,
+          status: 'ok',
+          mark: 'done',
+          // The turn's length is the engine's own figure: the person's message may have left the board long before the answer.
+          ...(Number.isFinite(e.durationMs) && e.durationMs > 0 ? { turnMs: e.durationMs } : {}),
+        })
+      }
       // An interrupted call never reports back; left alone its row would pulse for the rest of the session.
       await quietly(async () => {
         const now = await $.clock.now()
@@ -358,13 +375,18 @@ export const register: Register = (on, options) => {
       const id = await begin($, { station: 'model', label: t.compacting })
       // After a compaction the context starts again: no call before it gets a figure, and the next step only sets the mark.
       costs.compacted()
+      let status: Status = 'ok'
       try {
         return await next(e)
+      } catch (failure) {
+        // A compaction that failed comes as an exception, and so does one the person interrupted.
+        if (next.signal?.aborted !== true) status = 'err'
+        throw failure
       } finally {
         // A compaction of the main conversation is measured again at the next step; a precompute installs nothing,
         // and a subagent's is not the main window.
         if (e.agentId === undefined && e.trigger !== 'precompute') measuredFor = undefined
-        await finish($, id, 'ok', (await contextOf($, compactionWindow)).patch)
+        await finish($, id, status, (await contextOf($, compactionWindow)).patch)
       }
     })
   }
