@@ -57,7 +57,7 @@ What each version changed is in [CHANGELOG.md](CHANGELOG.md).
 | Memory | Claude Code's memory folder, plus whatever you name in the options |
 | Files | Read, Write, Edit, Grep, Glob, a language server's code intelligence, and shell commands that work on files and nothing else: they read, search, move, delete or edit in place (`cat`, `grep`, `mv`, `rm`, `sed`, `tee`, `find … -delete`) |
 | Shell | every other shell command |
-| Network | web fetch and search, MCP servers, work kept on claude.ai (artifacts, projects, designs), and shell commands known to reach the network: `curl`, `gh`, `ssh`, `rsync`, `git push`, `npm install`, `docker pull` and the like, also inside `$(…)` |
+| Network | web fetch and search, MCP servers, work kept on claude.ai (artifacts, projects, designs), and shell commands known to reach the network: `curl`, `gh`, `ssh`, `rsync`, `git push`, `npm install`, `docker pull` and the like, also inside `$(…)`, and a redirection to `/dev/tcp` or `/dev/udp` |
 | Browser | browser tools |
 | Agents | subagents, workflows, schedules, and waiting on background work; their own calls start from this station |
 | Skills | skills, tool search, and the skill, plugin and connector catalogue |
