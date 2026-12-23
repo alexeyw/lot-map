@@ -2,7 +2,7 @@
 
 lot-map is a mod for Claude Code that draws a map of the work in a pane beside the chat. It runs inside Claude Code on your computer. There is no lot-map service, no account and no server: nothing the mod sees leaves your machine through it.
 
-This page describes version 0.16.2. It changes only together with the code, and the [changelog](CHANGELOG.md) says when it did.
+This page describes version 0.16.3. It changes only together with the code, and the [changelog](CHANGELOG.md) says when it did.
 
 ## What the mod is handed
 
@@ -18,6 +18,7 @@ The mod does not look for personal data and has no use for it. It takes a name f
 - a subagent: the short description it was started with; with `subagentNames` on, its first 40 characters on that subagent's model steps as well;
 - those descriptions are written by the model, and the mod shows them as written, up to 120 characters: it does not check what they say;
 - a background task's report: that it ended and whether it failed; from the answer to a stop of one, the task's id alone;
+- a model request, a compaction or a turn: that it failed, was refused or was interrupted, never the words of the error or of the answer;
 - a hook's refusal: the name of the tool it stopped, and its first line only if you turn `hookReasons` on;
 - context a hook added: that it was added, and record numbers only if you turn `hookRecords` on.
 
