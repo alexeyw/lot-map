@@ -8,6 +8,7 @@ import { COLOR_NAMES, STATIONS, TRAIL_FADE_MS, TRAIL_HOLD_MS, classify, clean, d
 import { folderKey, idOf, newId, pathInOldKey } from './board'
 import { afterClose, isOff, openUnlessOff, setOff } from './closed'
 import type { Told } from './closed'
+import { stepStatus } from './ended'
 import { listRoom } from './pane'
 import { hasGlyph } from './raster'
 import { parseMap } from './scene'
@@ -1617,7 +1618,7 @@ test('the time stays on a row\'s first line, a moment holds a dash, and the answ
   on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
   await $.turn.start({ text: 'привет', turnId: 't1' } as never)
   clock += 42_000
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  await $.turn.complete({ answer: '', durationMs: 42_000, isAborted: false, turnId: 't1', reason: 'answer' } as never)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^42([.,]0)? с$/ })).toBeDefined()
@@ -2890,6 +2891,153 @@ test('a task id in the answer of a tool that starts no background task leaves no
   expect(entries.filter(e => e.status === 'run' && e.task !== undefined).length).toBeGreaterThanOrEqual(40)
   // The newest task is among those kept.
   expect(entries.some(e => e.task === `sk-ant-hunter2-${n - 1}`)).toBe(true)
+})
+
+test('a call the main loop waits for stays on the map until it ends, however many rows came after it', { timeoutMs: 60_000 }, async ($, on) => {
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now++ }))
+  let last: unknown
+  on('state.set' as never, ((_: unknown, e: unknown, next: (e: unknown) => unknown) => ((last = e), next(e))) as never)
+  const board = (): Board | undefined => (last as { value?: { value?: Board } } | undefined)?.value?.value
+  let answer: (result: unknown) => void = () => undefined
+  const answered = new Promise(resolve => (answer = resolve))
+  on('tool.call', ((_: unknown, e: { tool: string }) => (e.tool === 'Agent' ? answered : { result: {} })) as never)
+  // A subagent the main loop waits for: its answer comes only when its work is done, and no task's id comes before it.
+  const waiting = $.tool.call({ tool: 'Agent', description: 'Review the change', prompt: 'x' } as never) as Promise<unknown>
+  for (let i = 0; i < 200; i++) await $.tool.call({ tool: 'Read', file_path: `/a/b/${i}.ts`, agentId: 'a1' } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^● Agents +Review the change/ })).toBeDefined()
+  await ui.unmount()
+  expect(board()?.entries.length ?? 0).toBeLessThanOrEqual(81)
+  // It fails in the end, and the map says so: its row closes as failed, and its station keeps the mark.
+  answer({ result: {}, isError: true })
+  await waiting
+  expect(board()?.entries.find(e => e.station === 'agents')?.status).toBe('err')
+  expect(board()?.faults).toEqual({ agents: 1 })
+})
+
+test('the answer\'s row says how long its turn took, after a long turn as after a short one', { timeoutMs: 60_000 }, async ($, on) => {
+  on('clock.now', () => ({ value: 1_000_000 }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  on('turn.complete', () => ({ text: '' }))
+  on('tool.call', () => ({ result: {} }) as never)
+  const turn = async (text: string, calls: number, durationMs: unknown): Promise<void> => {
+    await $.turn.start({ text, turnId: 't1' } as never)
+    for (let i = 0; i < calls; i++) await $.tool.call({ tool: 'Read', file_path: `/a/b/${i}.ts` } as never)
+    await $.turn.complete({ answer: '', durationMs, isAborted: false, turnId: 't1', reason: 'answer' } as never)
+  }
+  await turn('go', 1, 3_400)
+  await turn('go on', 100, 200_000)
+  // A turn that a background task's notification began has no message before it, and a length all the same.
+  await turn('<task-notification><task-id>b1</task-id><status>completed</status></task-notification>', 1, 61_000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const length of [/^3 min 20 s$/, /^1 min 1 s$/]) expect(await ui.find({ type: 'Text', text: length })).toBeDefined()
+  await ui.unmount()
+  await turn('and a short one', 1, 3_400)
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await after.find({ type: 'Text', text: /^3\.4 s$/ })).toBeDefined()
+  await after.unmount()
+})
+
+test('a model request that failed, or that the model refused, is red on Model until the next message; one answered is not', async ($, on) => {
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now++ }))
+  let board: Board = { entries: [], counts: {} }
+  on('state.set', ((_: unknown, e: { value?: { value?: Board } }, next: (e: unknown) => unknown) => ((board = e.value?.value ?? board), next(e))) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  let ended: Record<string, unknown> = {}
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: null, ...ended } as never
+  })
+  const step = async (how: Record<string, unknown>, agentId?: string): Promise<string | undefined> => {
+    ended = how
+    for await (const _ of $.turn.step({ ...STEP, ...(agentId !== undefined ? { agentId } : {}) } as never)) void _
+    return board.entries.at(-1)?.status
+  }
+  // An answer, a call, and a step another mod answered itself, for which no request was made and so no reason given.
+  expect(await step({ stopReason: 'end_turn', answer: 'done' })).toBe('ok')
+  expect(await step({ stopReason: 'tool_use', toolUses: [{ id: 'x', name: 'Read', input: {} }] })).toBe('ok')
+  expect(await step({ stopReason: null, answer: 'kept from before' })).toBe('ok')
+  expect(board.faults ?? {}).toEqual({})
+  // The engine gives a failed request back as a result with no reason and nothing in it, not as an exception.
+  expect(await step({ stopReason: null })).toBe('err')
+  expect(await step({ stopReason: 'refusal', answer: 'I cannot help with that' })).toBe('block')
+  expect(await step({ stopReason: null }, 'a1')).toBe('err')
+  expect(board.faults).toEqual({ model: 3 })
+  await $.turn.start({ text: 'again', turnId: 't2' } as never)
+  expect(board.faults).toEqual({})
+  // The same result when the person interrupted the request: the abort signal tells it from a failure.
+  expect(stepStatus({ stopReason: null, answer: '', toolUses: [] }, true)).toBe('ok')
+  expect(stepStatus({ stopReason: null, answer: '', toolUses: [] }, false)).toBe('err')
+})
+
+test('a background subagent whose loop failed leaves the red dot on Agents; one that finished or was stopped does not', async ($, on) => {
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now++ }))
+  on('turn.complete', () => ({ text: '' }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }) as never)
+  let board: Board = { entries: [], counts: {} }
+  on('state.set', ((_: unknown, e: { value?: { value?: Board } }, next: (e: unknown) => unknown) => ((board = e.value?.value ?? board), next(e))) as never)
+  let id = ''
+  on('tool.call', () => ({ result: { status: 'async_launched', agentId: id } }) as never)
+  const run = async (reason: string): Promise<string | undefined> => {
+    id = `a-${reason}`
+    await $.tool.call({ tool: 'Agent', description: reason, prompt: 'x', run_in_background: true } as never)
+    expect(board.entries.find(e => e.task === id)?.status).toBe('run')
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: reason === 'aborted', turnId: 't2', reason, agentId: id } as never)
+    return board.entries.find(e => e.task === id)?.status
+  }
+  expect(await run('answer')).toBe('ok')
+  expect(await run('aborted')).toBe('ok')
+  expect(board.faults ?? {}).toEqual({})
+  expect(await run('error')).toBe('err')
+  expect(await run('refusal')).toBe('err')
+  expect(board.faults).toEqual({ agents: 2 })
+  // The engine's own report comes after and counts nothing twice.
+  await $.turn.start({ text: '<task-notification><task-id>a-error</task-id><status>failed</status></task-notification>', turnId: 't3' } as never)
+  expect(board.faults).toEqual({ agents: 2 })
+})
+
+test('a turn that ended in an error or in a refusal does not say that the answer is ready', async ($, on) => {
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now++ }))
+  on('turn.complete', () => ({ text: '' }))
+  let board: Board = { entries: [], counts: {} }
+  on('state.set', ((_: unknown, e: { value?: { value?: Board } }, next: (e: unknown) => unknown) => ((board = e.value?.value ?? board), next(e))) as never)
+  const row = async (reason: string): Promise<unknown[]> => {
+    await $.turn.complete({ answer: '', durationMs: 4000, isAborted: reason === 'aborted', turnId: 't1', reason } as never)
+    const last = board.entries.at(-1)
+    return [last?.station, last?.label, last?.status, last?.mark, last?.turnMs]
+  }
+  expect(await row('answer')).toEqual(['you', 'answer ready', 'ok', 'done', 4000])
+  expect(await row('aborted')).toEqual(['you', 'turn interrupted', 'err', undefined, undefined])
+  expect(await row('error')).toEqual(['you', 'turn failed', 'err', undefined, undefined])
+  expect(await row('refusal')).toEqual(['you', 'the model refused', 'block', undefined, undefined])
+  // The fault is counted once, on Model, where the request failed: the turn's own row adds none.
+  expect(board.faults ?? {}).toEqual({})
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /turn failed/ }))?.text).toContain('✕')
+  await ui.unmount()
+})
+
+test('a compaction that failed is red on Model, and its error goes on to the engine', async ($, on) => {
+  let now = 1_000_000
+  on('clock.now', () => ({ value: now++ }))
+  let board: Board = { entries: [], counts: {} }
+  on('state.set', ((_: unknown, e: { value?: { value?: Board } }, next: (e: unknown) => unknown) => ((board = e.value?.value ?? board), next(e))) as never)
+  let isBroken = false
+  on('session.compact', () => {
+    if (isBroken) throw new Error('summarization produced empty response')
+    return { skip: 'test' } as never
+  })
+  const compact = (): Promise<unknown> => $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'kept', toolUses: [] }] } as never)
+  await compact()
+  expect(board.entries.at(-1)?.status).toBe('ok')
+  isBroken = true
+  // The kit puts words of its own on what a stand-in throws; that it goes on is what counts here.
+  await expect(compact()).rejects.toThrow()
+  expect(board.entries.at(-1)?.status).toBe('err')
+  expect(board.faults).toEqual({ model: 1 })
 })
 
 test('a line of brackets is read within the budget of a long line', () => {
