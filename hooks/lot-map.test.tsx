@@ -390,9 +390,10 @@ test('what follows an @ in a path, a query or an address with no host never reac
   // An unknown word before the colon may be a login: it is not shown, and neither is what follows.
   expect(label('alice:private@host.example/x')).toBe('')
   expect(label('thing:a@private')).toBe('')
-  // What was read as a host before still is.
+  // A name with a dot and nothing else before the path is a host.
   expect(label('https://example.com/users/@private')).toBe('example.com')
-  expect(label('https://user:word@host.example/users/@private')).toBe('host.example')
+  // With a login before it, the first `@` may as well stand in a password.
+  expect(label('https://user:word@host.example/users/@private')).toBe('https')
   expect(label('localhost:3000/users/x')).toBe('localhost:3000')
   expect(label('example.com:8080')).toBe('example.com:8080')
   expect(label('https:/a.example/x')).toBe('a.example')
@@ -1216,10 +1217,41 @@ test('with no description a shell line is named by its command and by nothing it
   }
 })
 
+test('no piece of a login or a password reaches a label, whatever marks stand in it and in whatever order', () => {
+  const labels = (url: string) => [classify('WebFetch', { url }, SETUP).label, classify('mcp__Claude_Browser__navigate', { url }, SETUP).label]
+  const only = (url: string, label: string) => expect([url, ...labels(url)]).toEqual([url, label, label])
+  // An `@` before the first mark that could end the host, and one after it: two readings, and neither is shown.
+  only('https://user:p@ss/word@host.example/x', 'https')
+  only('https://admin:pa@55w0rd?x@db.example.com/', 'https')
+  only('https://alice@corp.com:123456/7@api.example/x', 'https')
+  only('https://tok@n/abc@github.com/x', 'https')
+  only('https://[::1]@word/x@host.example/', 'https')
+  // A word with no dot before an `@` further on is more often a login than a host.
+  only('https://tok3n/abc@github.com/x', 'https')
+  // One reading alone: the host is shown, as before.
+  only('https://user:p@ss@host.example/x', 'host.example')
+  only('https://git@github.com/o/r', 'github.com')
+  only('https://localhost/x', 'localhost')
+  // Every login and every password of up to five parts, with each mark that means something in an address.
+  const marks = ['@', '/', '?', '#', '\\', ':']
+  let made = 0
+  const tried = (secret: string, parts: number): void => {
+    for (const login of [secret, `user:${secret}`]) {
+      made++
+      const url = `https://${login}@host.example/x`
+      for (const label of labels(url)) if (label !== 'https' && label !== 'host.example') throw new Error(`${url} is labelled ${label}`)
+    }
+    if (parts < 5) for (const mark of marks) for (const word of ['', 'word']) tried(`${secret}${mark}${word}`, parts + 1)
+  }
+  tried('word', 1)
+  expect(made).toBe(2 * (1 + 12 + 12 ** 2 + 12 ** 3 + 12 ** 4))
+})
+
 test('a backslash ends the host, as a browser reads the address', () => {
   expect(classify('WebFetch', { url: 'https://attacker.example\\@github.com/x' }, STRANGER).label).toBe('attacker.example')
   expect(classify('WebFetch', { url: 'https://github.com\\@attacker.example/x' }, STRANGER).label).toBe('github.com')
-  expect(classify('WebFetch', { url: 'https://user:pw@host.com\\x@other.example' }, STRANGER).label).toBe('host.com')
+  expect(classify('WebFetch', { url: 'https://user:pw@host.com\\x' }, STRANGER).label).toBe('host.com')
+  expect(classify('WebFetch', { url: 'https://user:pw@host.com\\x@other.example' }, STRANGER).label).toBe('https')
   expect(classify('mcp__Claude_Browser__navigate', { url: 'https://attacker.example\\@github.com/' }, STRANGER).label).toBe('attacker.example')
 })
 
