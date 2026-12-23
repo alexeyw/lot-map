@@ -240,7 +240,8 @@ export const register: Register = (on, options) => {
         station: 'you',
         label: e.isAborted ? t.turnAborted : t.answerReady,
         status: e.isAborted ? 'err' : 'ok',
-        ...(e.isAborted ? {} : { mark: 'done' as const }),
+        // The turn's length is the engine's own figure: the person's message may have left the board long before the answer.
+        ...(e.isAborted ? {} : { mark: 'done' as const, ...(Number.isFinite(e.durationMs) && e.durationMs > 0 ? { turnMs: e.durationMs } : {}) }),
       })
       // An interrupted call never reports back; left alone its row would pulse for the rest of the session.
       await quietly(async () => {
@@ -255,12 +256,14 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const id = await quietly(async () => {
+    const begun = await quietly(async () => {
       const seen = classify(e.tool, e as unknown as Record<string, unknown>, setup)
-      return begin($, { ...seen, ...(e.agentId === undefined ? { from: 'core' as const } : { from: 'agents' as const, agentId: e.agentId }) })
+      const id = await begin($, { ...seen, ...(e.agentId === undefined ? { from: 'core' as const } : { from: 'agents' as const, agentId: e.agentId }) })
+      return id === undefined ? undefined : { id, station: seen.station }
     })
+    const id = begun?.id
     // A subagent's calls fill its own context, which the engine does not report: only the main loop's are counted.
-    if (id !== undefined && e.agentId === undefined) costs.called(id)
+    if (begun !== undefined && e.agentId === undefined) costs.called(begun)
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)

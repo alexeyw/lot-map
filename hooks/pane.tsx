@@ -73,17 +73,6 @@ export async function drawPane($: EngineInterface, e: PaneInput, setup: Setup, a
   const { Box, Text, Button } = $.ui.resolve(e)
   const size = setup.textSize
 
-  // How long each answer took, from the person's message to it: the one time a row of the moment has to show.
-  const turnMs = new Map<string, number>()
-  let askedAt: number | undefined
-  for (const x of state.entries) {
-    if (x.station === 'you' && x.from === 'inbound' && x.mark === undefined) askedAt = x.startedAt
-    if (x.mark === 'done' && askedAt !== undefined) {
-      turnMs.set(x.id, x.startedAt - askedAt)
-      askedAt = undefined
-    }
-  }
-
   // Fill only in the desktop's docked pane: a terminal's map takes its height from the same rows, and the other
   // surfaces and seats are untried.
   const isDocked = e.surface === 'desktop' && e.props.placement !== 'inline' && e.props.placement !== 'widget'
@@ -92,8 +81,9 @@ export async function drawPane($: EngineInterface, e: PaneInput, setup: Setup, a
   const drawRow = ({ entry, times, tookMs, tokens, isShared }: Row): RenderElement => {
     const isSwitch = entry.mark === 'switch'
     const mark = isSwitch ? '◆' : entry.status === 'run' ? '●' : entry.status === 'ok' ? '·' : '✕'
-    const whole = turnMs.get(entry.id)
-    // A row of one moment (a message, what a hook added) took no time: its place in the column holds a dash.
+    // A row of one moment (a message, what a hook added) took no time: its place in the column holds a dash. The
+    // answer's row is one too, and shows how long its turn took.
+    const whole = entry.turnMs
     const took = entry.endedAt === undefined ? t.running : whole !== undefined && whole > 0 ? formatMs(whole, t) : tookMs > 0 ? formatMs(tookMs, t) : '—'
     const isMoment = took === '—'
     // With `contextCost`, what the call added to the context stands after its time, in the time's own colour: whatever
