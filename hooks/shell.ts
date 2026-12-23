@@ -16,8 +16,9 @@ const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.assign(Objec
   git: new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'submodule update', 'remote update']),
   svn: new Set(['checkout', 'co', 'update', 'up', 'commit', 'ci', 'export']),
   hg: new Set(['clone', 'pull', 'push', 'incoming', 'outgoing']),
-  npm: new Set(['install', 'i', 'ci', 'add', 'update', 'publish', 'view', 'audit', 'exec', 'x']),
-  pnpm: new Set(['install', 'i', 'add', 'update', 'publish', 'dlx']),
+  // npm's own other names beside each, as `npm help` lists them, its misspellings aside.
+  npm: new Set(['install', 'i', 'in', 'add', 'ci', 'ic', 'clean-install', 'install-clean', 'install-test', 'it', 'install-ci-test', 'clean-install-test', 'cit', 'sit', 'update', 'up', 'upgrade', 'u', 'publish', 'view', 'info', 'show', 'v', 'audit', 'exec', 'x']),
+  pnpm: new Set(['install', 'i', 'add', 'update', 'up', 'upgrade', 'publish', 'dlx']),
   yarn: new Set(['install', 'add', 'upgrade', 'publish', 'dlx']),
   bun: new Set(['install', 'i', 'add', 'update', 'publish', 'x']),
   pip: new Set(['install', 'download']),
@@ -80,9 +81,9 @@ function start(words: string[], from = 0): number {
     else return Math.min(i, words.length)
   }
 }
-/** Flags of git and of docker that take a word after them and come before the subcommand. */
+/** Flags of git, and of docker and podman, that take a word after them and come before the subcommand. */
 const GIT_TAKES = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
-const DOCKER_TAKES = new Set(['-c', '--context', '-H', '--host', '--config', '-l', '--log-level', '-f', '--file', '-p', '--project-name', '--profile', '--env-file', '--project-directory'])
+const DOCKER_TAKES = new Set(['-c', '--context', '--connection', '--url', '-H', '--host', '--config', '-l', '--log-level', '-f', '--file', '-p', '--project-name', '--profile', '--env-file', '--project-directory'])
 
 /**
  * Flags of the other commands with network subcommands that take a word after them and come before the subcommand:
@@ -140,7 +141,7 @@ function handedLine(words: string[]): string | undefined {
       if (word.startsWith('-') && word.includes('c')) isLine = true
       if (/[oO]/.test(word)) i++
     } else if (word === '--rcfile' || word === '--init-file') i++
-    else if (!word.startsWith('-') && !word.startsWith('+')) return isLine ? unquoted(word) : undefined
+    else if (!word.startsWith('-') && !word.startsWith('+')) return isLine ? textOf(word) : undefined
   }
   return undefined
 }
@@ -166,7 +167,7 @@ function splitString(words: string[], takes: readonly string[]): string[] | unde
     if (m === null) continue
     const value = m[1] !== undefined && m[1] !== '' ? m[1] : (words[++i] ?? '')
     // Cut as a line is: what stands in quotes inside the word stays one word.
-    return [...(unquoted(value).match(WORDS) ?? []), ...words.slice(i + 1)]
+    return [...(textOf(value).match(WORDS) ?? []), ...words.slice(i + 1)]
   }
   return undefined
 }
@@ -195,6 +196,9 @@ function unwrapped(words: string[], name: (word?: string) => string): string[] {
 /** Flags of `docker run` and `docker exec` that stand alone; any other flag without `=` has a word of its own after it. */
 const DOCKER_ALONE = new Set(['-i', '-t', '-d', '-P', '-q', '-T', '--interactive', '--tty', '--detach', '--rm', '--init', '--privileged', '--publish-all', '--read-only', '--no-healthcheck', '--oom-kill-disable', '--quiet', '--no-deps', '--build', '--service-ports', '--use-aliases', '--no-TTY', '--remove-orphans', '--quiet-pull'])
 
+/** podman takes docker's subcommands, and `docker-compose` is `docker compose` as it was called before. */
+const asDocker = (words: string[], head: string): string[] => (head === 'podman' ? ['docker', ...words.slice(1)] : head === 'docker-compose' ? ['docker', 'compose', ...words.slice(1)] : words)
+
 /** What `docker exec` or `docker run` runs in a container: the words after the container's or the image's name. */
 function insideContainer(words: string[]): string[] {
   let i = 0
@@ -216,7 +220,7 @@ const NO_COMMAND = new Set(['for', 'select', 'case', 'function', 'done', 'fi', '
  * Programs known by name beside the ones above, for the label of a line the model wrote no description for. They
  * say nothing of the station: they are here only so that `make test` is labelled `make`.
  */
-const COMMON_WORDS = new Set(['bunx', 'pwsh', 'powershell', 'make', 'cmake', 'ninja', 'gradle', 'gradlew', 'mvn', 'ant', 'bazel', 'npx', 'tsc', 'vite', 'jest', 'vitest', 'eslint', 'prettier', 'pytest', 'tox', 'ruff', 'mypy', 'black', 'rustc', 'gcc', 'clang', 'java', 'javac', 'kotlinc', 'swift', 'swiftc', 'xcodebuild', 'dotnet', 'ruby', 'perl', 'php', 'lua', 'Rscript', 'claude', 'code', 'open', 'ps', 'kill', 'pkill', 'date', 'chmod', 'chown', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'xz', 'sqlite3', 'psql', 'mysql', 'redis-cli', 'ffmpeg', 'ffprobe', 'magick', 'pandoc', 'man', 'less', 'more', 'history', 'uname', 'whoami', 'id', 'hostname', 'df', 'free', 'top', 'lsof', 'launchctl', 'systemctl', 'journalctl', 'crontab', 'adb', 'emulator', 'xcrun', 'pod', 'flutter', 'dart', 'bundle', 'rake', 'gem', 'composer', 'tmux', 'screen', 'source', 'eval', 'trap', 'alias', 'type', 'hash', 'jobs', 'fg', 'bg', 'exit', 'return', 'shift', 'getopts', 'ulimit', 'seq', 'yes', 'xxd', 'od', 'base64', 'shasum', 'sha256sum', 'md5', 'md5sum', 'openssl', 'gpg', 'patch', 'column', 'paste', 'join', 'comm', 'fold', 'nl', 'rev', 'tac', 'split', 'expr', 'bc', 'envsubst', 'mktemp', 'pbcopy', 'pbpaste', 'osascript', 'defaults', 'say', 'node', 'deno', 'bun'])
+const COMMON_WORDS = new Set(['bunx', 'pwsh', 'powershell', 'make', 'cmake', 'ninja', 'gradle', 'gradlew', 'mvn', 'ant', 'bazel', 'npx', 'tsc', 'vite', 'jest', 'vitest', 'eslint', 'prettier', 'pytest', 'tox', 'ruff', 'mypy', 'black', 'rustc', 'gcc', 'clang', 'java', 'javac', 'kotlinc', 'swift', 'swiftc', 'xcodebuild', 'dotnet', 'ruby', 'perl', 'php', 'lua', 'Rscript', 'claude', 'code', 'open', 'ps', 'kill', 'pkill', 'date', 'chmod', 'chown', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'xz', 'sqlite3', 'psql', 'mysql', 'redis-cli', 'ffmpeg', 'ffprobe', 'magick', 'pandoc', 'man', 'less', 'more', 'history', 'uname', 'whoami', 'id', 'hostname', 'df', 'free', 'top', 'lsof', 'launchctl', 'systemctl', 'journalctl', 'crontab', 'adb', 'emulator', 'xcrun', 'pod', 'flutter', 'dart', 'bundle', 'rake', 'gem', 'composer', 'tmux', 'screen', 'podman', 'docker-compose', 'source', 'eval', 'trap', 'alias', 'type', 'hash', 'jobs', 'fg', 'bg', 'exit', 'return', 'shift', 'getopts', 'ulimit', 'seq', 'yes', 'xxd', 'od', 'base64', 'shasum', 'sha256sum', 'md5', 'md5sum', 'openssl', 'gpg', 'patch', 'column', 'paste', 'join', 'comm', 'fold', 'nl', 'rev', 'tac', 'split', 'expr', 'bc', 'envsubst', 'mktemp', 'pbcopy', 'pbpaste', 'osascript', 'defaults', 'say', 'node', 'deno', 'bun'])
 /**
  * Every command the mod knows by name. With no description a line's label is one of these, one the person named in
  * the options, or the word `shell`: a word that got to the head of a command by a misreading of the line is then never
@@ -240,6 +244,26 @@ const unquoted = (word: string): string => {
   return q === '"' ? inner.replace(/\\(["\\$`])/g, '$1') : inner
 }
 
+/** The parts a word of the shell is made of: an escaped character, `$'…'`, `"…"` or `$"…"`, and `'…'`. What stands between them is itself. */
+const PARTS = /\\([\s\S])|\$'((?:[^'\\]|\\[\s\S])*)'?|\$?"((?:[^"\\]|\\[\s\S])*)"?|'([^']*)'?/g
+/** What `\…` stands for inside `$'…'`: a character by its number, or a line's end, a tab or a return. After any other the character is itself. */
+const NUMBERED = /\\(?:x([\dA-Fa-f]{1,2})|u([\dA-Fa-f]{1,4})|U([\dA-Fa-f]{1,8})|([0-7]{1,3})|([\s\S]))/g
+const BY_LETTER: Record<string, string> = { n: '\n', t: '\t', r: '\r' }
+/**
+ * The text a word of bash or zsh stands for, all its parts together: `'grep '\''a b'\'' f'` is `grep 'a b' f`. A line
+ * handed to a shell is such a word, and an apostrophe inside it is written so. PowerShell and cmd have other quotes.
+ */
+const textOf = (word: string): string =>
+  word.replace(PARTS, (_, escaped?: string, numbered?: string, double?: string, single?: string) => {
+    if (escaped !== undefined) return escaped === '\n' ? '' : escaped
+    if (double !== undefined) return double.replace(/\\(["\\$`])/g, '$1')
+    if (numbered === undefined) return single ?? ''
+    return numbered.replace(NUMBERED, (_, hex?: string, short?: string, long?: string, octal?: string, letter = '') => {
+      const code = octal !== undefined ? parseInt(octal, 8) : parseInt(hex ?? short ?? long ?? '', 16)
+      return Number.isNaN(code) ? (BY_LETTER[letter] ?? letter) : code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+  })
+
 /**
  * The mark that opens a here-document, read from its `<<`: `<<EOF`, `<<-EOF`, `<< 'EOF'`, `<<"EOF"`, `<<\EOF`. The
  * mark is any word of the shell, `EOF-1`, `E"O"F`, `"END MSG"`, `1`: quoted parts, escaped characters and anything
@@ -247,6 +271,44 @@ const unquoted = (word: string): string => {
  */
 const HERE_MARK = /<<(-?)[ \t]*((?:"[^"\n]*"|'[^'\n]*'|\\[^\n]|[^\s;&|<>()"'\\`])+)/y
 const markOf = (written: string): string => written.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, '$1$2$3')
+
+/** How long a `${…}` is read for its closing brace: a longer one is read as if it were none. */
+const EXPANSION = 1000
+/**
+ * Where a `${…}` ends: the place of its closing brace, asked with the place after its `${`; -1 if it closes nowhere
+ * near. A brace in quotes, after a backslash or in a command of its own, `$( )` or backticks, closes nothing.
+ */
+function braceEnd(text: string, from: number): number {
+  const near = text.slice(from, from + EXPANSION)
+  let open = 1
+  for (let i = 0; i < near.length; i++) {
+    const c = near[i]
+    if (c === '\\') i++
+    else if (c === "'" || c === '"' || c === '`') {
+      // A backslash keeps the quote after it, but not in `'…'`: only in `$'…'`.
+      const keeps = c !== "'" || near[i - 1] === '$'
+      for (i++; i < near.length && near[i] !== c; i++) if (keeps && near[i] === '\\') i++
+    } else if (c === '$' && near[i + 1] === '(') i = closing(near, i + 2)
+    else if (c === '$' && near[i + 1] === '{') {
+      open++
+      i++
+    } else if (c === '}' && --open === 0) return from + i
+  }
+  return -1
+}
+
+/** The rest of an index and the `=` after it, read from inside its brackets. */
+const INDEX_REST = /[^\]\n]{0,200}\]\+?=/y
+/**
+ * Whether a `<<` stands in the index of an array's element that is being set, `A[1 << 2]=5`: a shift, and no mark.
+ * `before` is its command up to there. Only where a command may begin: in `cat A[1<<2]` the shell reads a mark.
+ */
+const inIndex = (before: string, line: string, at: number): boolean => {
+  INDEX_REST.lastIndex = at
+  if (!INDEX_REST.test(line)) return false
+  const words = before.slice(0, Math.max(0, before.lastIndexOf('['))).replace(/\(/g, ' ').match(WORDS) ?? []
+  return /^[A-Za-z_]\w*$/.test(words.pop() ?? '') && words.every(word => BEFORE_A_COMMAND.has(word) || ASSIGNMENT.test(word))
+}
 
 /**
  * A shell line without the text of its here-documents: what stands between `<<WORD` and the line that is `WORD` is
@@ -268,19 +330,26 @@ const markOf = (written: string): string => written.replace(/'([^']*)'|"([^"]*)"
 function closing(text: string, from: number, depth = 0): number {
   let open = 1
   let cases = 0
+  // How many `${` stand open: a `#` inside one begins no comment.
+  let braces = 0
   for (let i = from; i < text.length; i++) {
     const c = text[i]
     if (c === '\\') i++
     else if (c === "'" || c === '`') {
+      const keeps = c === '`' || text[i - 1] === '$'
       let end = i + 1
-      while (end < text.length && text[end] !== c) end += c === '`' && text[end] === '\\' ? 2 : 1
+      while (end < text.length && text[end] !== c) end += keeps && text[end] === '\\' ? 2 : 1
       i = end
     } else if (c === '"') {
       for (i++; i < text.length && text[i] !== '"'; i++) {
         if (text[i] === '\\') i++
         else if (text[i] === '$' && text[i + 1] === '(' && depth < 16) i = closing(text, i + 2, depth + 1)
       }
-    } else if (c === '#' && /[\s;|&(]/.test(text[i - 1] ?? ' ')) {
+    } else if (c === '$' && text[i + 1] === '{') {
+      braces++
+      i++
+    } else if (c === '}' && braces > 0) braces--
+    else if (c === '#' && braces === 0 && /[\s;|&(]/.test(text[i - 1] ?? ' ')) {
       const end = text.indexOf('\n', i)
       i = end < 0 ? text.length : end
     } else if (c === '(') open++
@@ -408,6 +477,9 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
       else if (c === '$' && line[i + 1] === "'") {
         opened.push('$')
         i++
+      } else if (c === '$' && line[i + 1] === '{') {
+        // What stands in `${…}` begins no comment and no here-document: `${X/ #/}`, `${A[1<<2]}`.
+        i = Math.max(i + 1, braceEnd(line, i + 2))
       } else if (c === '#' && (i === 0 || /[\s;|&(]/.test(line[i - 1] ?? ''))) break
       else if (c === '`') {
         // Backticks hold a command inside double quotes and outside them. The shell reads a here-document of that
@@ -451,7 +523,7 @@ function withoutHereDocuments(command: string, cut?: { short: boolean }): string
         const m = HERE_MARK.exec(line)
         const before = line.slice(from, i)
         // A shift inside `(( ))` or the old `$[ ]` is arithmetic.
-        if (m === null || arithmetic > 0 || (quote === ')' && sums[sums.length - 1] === true) || before.lastIndexOf('((') > before.lastIndexOf('))') || before.lastIndexOf('$[') > before.lastIndexOf(']')) {
+        if (m === null || arithmetic > 0 || (quote === ')' && sums[sums.length - 1] === true) || before.lastIndexOf('((') > before.lastIndexOf('))') || before.lastIndexOf('$[') > before.lastIndexOf(']') || inIndex(before, line, i)) {
           i++
           continue
         }
@@ -490,8 +562,17 @@ const PS_KNOWN_WORDS = new Set([...PS_FILE_WORDS, ...PS_NEUTRAL_WORDS, ...PS_NET
  * not the command, so the list is read to its `)` and taken out of the command it stands in. A deep reading keeps
  * the list as a piece of its own, so that `cmd=(curl -s …); "${cmd[@]}"` is still found, and a command run inside it,
  * `$(…)`, is taken out as anywhere else.
+ * `brace` is where the `${…}` being read ends, and which characters in it are its own text: none of them parts two
+ * commands or two words, or begins a comment.
+ * `isInner` says that it is run for the words of another command: in `$(…)`, in backticks, in `<(…)` or `>(…)`, and in
+ * the brackets of such a one. A sum, `$((…))`, and the list of an array run nothing themselves.
  */
-type Reading = { text: string; quote: '' | '"' | "'" | '$'; close: '' | ')' | '`' | '}'; array?: number }
+type Reading = { text: string; quote: '' | '"' | "'" | '$'; close: '' | ')' | '`' | '}'; isInner: boolean; array?: number; brace?: { end: number; own: RegExp } }
+
+/** What parts commands or words, or begins a comment, outside `${…}` and never in it. */
+const IN_BRACES = /[\s#;|&()<>]/
+/** The same in a plain reading, when the braces hold a command: the commands in it are parted as they are in `$(…)` anywhere. */
+const IN_BRACES_WITH_A_COMMAND = /[ \t#<>]/
 
 /** What stands right before the `(` of an array: `name=` or `name+=` at a word's start. */
 const BEFORE_AN_ARRAY = /(?:^|[\s;&|({])[A-Za-z_]\w*\+?=$/
@@ -505,14 +586,16 @@ const ARRAY_NAME_ROOM = 120
  * `deep` also takes out each command run inside another, in `$(…)`, backticks or brackets, as a command of its own.
  * Double quotes do not stop those from running; single quotes do.
  * `ends`, when given, gets the mark that ended each piece, in step with them: a `case` is read by its `;;` and its `|`.
+ * `inner` gets, in step too, whether each piece is run for the words of another command: see `Reading`.
  */
-function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[]): string[] {
+function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[], inner?: boolean[]): string[] {
   const out: string[] = []
-  const open: Reading[] = [{ text: '', quote: '', close: '' }]
+  const open: Reading[] = [{ text: '', quote: '', close: '', isInner: false }]
   const escape = powershell ? '`' : '\\'
   const cut = (reading: Reading, mark = ''): void => {
     out.push(reading.text)
     ends?.push(mark)
+    inner?.push(reading.isInner)
     reading.text = ''
   }
   // Whether the character before was escaped or closed a command run inside another: the text then ends with a space
@@ -549,10 +632,11 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       continue
     }
     const inside = deep && c === '$' && next === '(' ? ')' : deep && c === '`' && !powershell && top.close !== '`' ? '`' : ''
+    const isSum = inside === ')' && line[i + 2] === '('
     if (top.quote !== '') {
       if ((top.quote === '$' && c === "'") || (top.quote === '"' && c === '"')) top.quote = ''
       if (top.quote === '"' && inside !== '') {
-        open.push({ text: '', quote: '', close: inside })
+        open.push({ text: '', quote: '', close: inside, isInner: !isSum })
         if (inside === ')') i++
         top.text += ' '
       } else top.text += c
@@ -565,7 +649,16 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       top.quote = '$'
       top.text += "$'"
       i++
-    } else if (c === '#' && !wasGlued && /^$|\s$/.test(top.text.slice(-1))) {
+    } else if (c === '$' && next === '{' && !powershell) {
+      // Asked once for the outermost: one inside it ends before it does.
+      if (i > (top.brace?.end ?? -1)) {
+        const end = braceEnd(line, i + 2)
+        top.brace = end < 0 ? undefined : { end, own: !deep && /\$\(|`/.test(line.slice(i, end)) ? IN_BRACES_WITH_A_COMMAND : IN_BRACES }
+      }
+      top.text += '${'
+      i++
+    } else if (top.brace !== undefined && i < top.brace.end && inside === '' && top.brace.own.test(c)) top.text += '_'
+    else if (c === '#' && !wasGlued && /^$|\s$/.test(top.text.slice(-1))) {
       while (i + 1 < line.length && line[i + 1] !== '\n') i++
     } else if (top.array !== undefined && c === '\n') top.text += ' '
     else if (top.array !== undefined && inside === '' && c === '(' && !deep) top.array++
@@ -581,7 +674,7 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       ;(open[open.length - 1] as Reading).text += `(${top.text}`
       i--
     } else if (c === '(' && inside === '' && !powershell && top.text.endsWith('=') && BEFORE_AN_ARRAY.test(top.text.slice(-ARRAY_NAME_ROOM)))
-      open.push({ text: '', quote: '', close: ')', array: 0 })
+      open.push({ text: '', quote: '', close: ')', isInner: false, array: 0 })
     // `>|` writes over a file that `noclobber` guards: a redirection, and no pipe.
     else if (c === '\n' || c === ';' || (c === '|' && line[i - 1] !== '>')) cut(top, c)
     else if (c === '&' && (next === '&' || !powershell)) {
@@ -590,7 +683,8 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
       else cut(top, c)
     } else if (inside !== '' || (deep && (c === '(' || (powershell && c === '{')))) {
       // A PowerShell script block, `{ … }`, runs what it holds: `ForEach-Object { … }`, `& { … }`, `if (…) { … }`.
-      open.push({ text: '', quote: '', close: inside === '`' ? '`' : c === '{' ? '}' : ')' })
+      const isInner = inside !== '' ? !isSum : top.isInner || (c === '(' && /[<>]/.test(line[i - 1] ?? ''))
+      open.push({ text: '', quote: '', close: inside === '`' ? '`' : c === '{' ? '}' : ')', isInner })
       if (inside === ')') i++
       top.text += ' '
     } else if (deep && (c === ')' || (c === '`' && !powershell) || (c === '}' && powershell))) {
@@ -607,14 +701,27 @@ function pieces(line: string, deep: boolean, powershell: boolean, ends?: string[
     ;(open[n - 1] as Reading).text += `(${reading.text}`
     open.splice(n, 1)
   }
-  for (const reading of open) out.push(reading.text)
+  for (const reading of open) cut(reading)
   return out
 }
 
 /** A piece's words, cut at spaces outside quotes, so that "C:\Program Files\Git\cmd\git.exe" stays one word. */
-const WORDS = /(?:\\[\s\S]|[^\s"'\\]|"(?:[^"\\]|\\[\s\S])*"?|'[^']*'?)+/g
+const WORDS = /(?:\\[\s\S]|\$'(?:[^'\\]|\\[\s\S])*'?|[^\s"'\\]|"(?:[^"\\]|\\[\s\S])*"?|'[^']*'?)+/g
 /** PowerShell's words: there a backslash is a path's and nothing more. */
 const PS_WORDS = /(?:[^\s"']|"[^"]*"?|'[^']*'?)+/g
+
+/**
+ * A redirection to `/dev/tcp/host/port` or `/dev/udp/host/port`: there is no such file, the shell opens the connection
+ * itself. Gone through part by part, so that the same words in quotes are a text, and after `<<<` too.
+ */
+const TO_A_HOST = /\\[\s\S]|<<<\s*|[<>][&|>]?[ \t]*["']?(\/dev\/(?:tcp|udp)\/)|\$'(?:[^'\\]|\\[\s\S])*'?|"(?:[^"\\]|\\[\s\S])*"?|'[^']*'?|[^\\<>$"']+|[\s\S]/g
+/** Such a connection as a command of its own, in a deep reading: a word that no command can have for a name. */
+const CONNECTION = '<>'
+const connects = (part: string): boolean => {
+  if (!/\/dev\/(?:tcp|udp)\//.test(part)) return false
+  for (const found of part.matchAll(TO_A_HOST)) if (found[1] !== undefined) return true
+  return false
+}
 
 /** Whether a word ends with a `)` that nothing in it opened, quoted text aside: `ls)` and `$(date))` do, `$(date)` and `"a)"` do not. */
 const closesMore = (word: string): boolean => closedBy(word) > 0
@@ -629,9 +736,10 @@ const closedBy = (word: string): number => {
 
 /**
  * The words of each command in a shell line, leading assignments taken off. Quotes stay: a quoted word is an argument.
- * `deep` adds each command run inside another: see `pieces`.
+ * `deep` adds each command run inside another: see `pieces`; and each connection the shell opens itself: see `connects`.
+ * `inner`, when given, gets those of them that are run for the words of another command.
  */
-function segments(command: string, deep = false, constructs = false, powershell = false): string[][] {
+function segments(command: string, deep = false, constructs = false, powershell = false, inner?: Set<string[]>): string[][] {
   // How many subshells stand open: the `(` before a command opens one, and a later command's `)` closes it.
   let subshells = 0
   // How many `case` stand open, and whether what comes next is a pattern: after `in`, and after each `;;`.
@@ -640,7 +748,8 @@ function segments(command: string, deep = false, constructs = false, powershell 
   // A `case` is followed in a plain reading only: a deep one cuts at every `)`, a pattern's too.
   const ends: string[] = []
   const follow = constructs && !deep
-  const parts = pieces(command, deep, powershell, follow ? ends : undefined)
+  const isInner: boolean[] = []
+  const parts = pieces(command, deep, powershell, follow ? ends : undefined, isInner)
   /** The command of a piece that starts where a command may: `do curl x`, `if curl x`, `! curl x`, `(curl x` are what follows. `for u in a b` and `done` run nothing. `end` is the mark that ended the piece. */
   const commandOf = (words: string[], end: string): string[] => {
     // Where the command begins among the words, and its first word if a `(` was taken off it. The words are gone
@@ -679,7 +788,9 @@ function segments(command: string, deep = false, constructs = false, powershell 
       const w = off > 0 ? word.slice(0, -off) : word
       return w === '' ? [] : [w]
     })
-    return NO_COMMAND.has(rest[0] ?? '') ? [] : rest
+    // A deep reading cuts at a `case` pattern's bracket too, and loses whose the commands after it are: the `case` stays,
+    // a command that is known to be neither about files nor on the network.
+    return NO_COMMAND.has(rest[0] ?? '') && !(deep && rest[0] === 'case') ? [] : rest
   }
   /**
    * A piece that starts where a `case` pattern may: `a)`, `*)`, `(a)`, or one side of `a|b)`, which the `|` cut off.
@@ -701,7 +812,7 @@ function segments(command: string, deep = false, constructs = false, powershell 
     // No `)` and no `|`: this is no pattern after all, and is read as the command it looks like.
     return commandOf(close < 0 ? rest : own.slice(close + 1), end)
   }
-  return parts
+  const found = parts
     .map((part, n) => {
       const words = part.match(powershell ? PS_WORDS : WORDS) ?? []
       const i = start(words)
@@ -713,7 +824,12 @@ function segments(command: string, deep = false, constructs = false, powershell 
       }
       return commandOf(words.slice(i), ends[n] ?? '')
     })
-    .filter(words => words.length > 0)
+    .filter((words, n) => {
+      if (isInner[n] === true) inner?.add(words)
+      return words.length > 0
+    })
+  if (deep && !powershell && parts.some(connects)) found.push([CONNECTION])
+  return found
 }
 
 /**
@@ -812,6 +928,12 @@ export function classifyShell(command: string, description: string, setup: Setup
   let spent = false
   // Commands read as PowerShell's on a line that is not: the ones handed to `pwsh -Command` from Bash.
   const inPowerShell = new Set<string[]>()
+  // Commands run for the words of another one, `cat $(make)`, as the deep reading finds them, and what they run in turn.
+  const inner = new Set<string[]>()
+  const readFrom = (words: string[], got: string[][]): string[][] => {
+    if (inner.has(words)) for (const command of got) inner.add(command)
+    return got
+  }
   const commands = (words: string[], deep = false, depth = 0, ps = powershell): string[][] => {
     const outer = unwrapped(words, name)
     const head = name(outer[0])
@@ -822,20 +944,20 @@ export function classifyShell(command: string, description: string, setup: Setup
     }
     if (!ps && depth < 3) {
       let line: string | undefined
-      if (head === 'eval') line = outer.slice(1).map(unquoted).join(' ')
+      if (head === 'eval') line = outer.slice(1).map(textOf).join(' ')
       else if (SHELLS.has(head)) line = handedLine(outer)
       // The line handed over may hold here-documents of its own: their text is no command there either.
-      if (line !== undefined) return segments(withoutHereDocuments(line).slice(0, READ), deep, true).flatMap(inner => commands(inner, deep, depth + 1))
+      if (line !== undefined) return segments(withoutHereDocuments(line).slice(0, READ), deep, true, false, inner).flatMap(words => readFrom(words, commands(words, deep, depth + 1)))
     }
     if (depth < 3) {
       // A line handed over as a text to PowerShell or to cmd: `iex 'irm x'`, `pwsh -Command "…"`, `cmd /c "…"`. Its
       // commands count beside the one that runs them. A line kept in a variable is not known, and nothing is read.
       const shell = head.toLowerCase().replace(/\.exe$/, '')
       const handed = (line: string, isPs: boolean): string[][] =>
-        segments(line.slice(0, READ), deep, false, isPs)
-          .map(inner => own(inner, isPs))
-          .filter(inner => inner.length > 0)
-          .flatMap(inner => commands(inner, deep, depth + 1, isPs))
+        segments(line.slice(0, READ), deep, false, isPs, inner)
+          .flatMap(words => readFrom(words, [own(words, isPs)]))
+          .filter(words => words.length > 0)
+          .flatMap(words => readFrom(words, commands(words, deep, depth + 1, isPs)))
       const isText = (word?: string): boolean => /^["']/.test(word ?? '')
       if (ps && (shell === 'invoke-expression' || shell === 'iex')) {
         const text = outer.slice(1).map(w => w.replace(/^-command:/i, '')).find(w => !w.startsWith('-'))
@@ -864,8 +986,9 @@ export function classifyShell(command: string, description: string, setup: Setup
         i += end + 1
       }
     }
-    if (head === 'docker' && depth < 3) {
-      let rest = pastFlags(outer.slice(1), DOCKER_TAKES)
+    const docker = asDocker(outer, head)
+    if (name(docker[0]) === 'docker' && depth < 3) {
+      let rest = pastFlags(docker.slice(1), DOCKER_TAKES)
       if (rest[0] === 'compose') rest = pastFlags(rest.slice(1), DOCKER_TAKES)
       if (rest[0] === 'container') rest = rest.slice(1)
       if (rest[0] === 'exec' || rest[0] === 'run') all.push(...commands(insideContainer(rest.slice(1)), deep, depth + 1))
@@ -874,8 +997,10 @@ export function classifyShell(command: string, description: string, setup: Setup
   }
   /** Whether a command reaches the network: by its name, or by its name and subcommand. */
   const isNet = (words: string[]): boolean => {
-    let head = name(words[0])
-    let rest = words.slice(1)
+    const asked = asDocker(words, name(words[0]))
+    let head = name(asked[0])
+    let rest = asked.slice(1)
+    if (head === CONNECTION) return true
     if (NET_WORDS.has(head) || ((powershell || inPowerShell.has(words)) && PS_NET_WORDS.has(head.toLowerCase()))) return true
     if (/^(?:python[\d.]*|py)$/.test(head)) {
       const module = pythonModule(rest)
@@ -892,6 +1017,7 @@ export function classifyShell(command: string, description: string, setup: Setup
       head = 'pip'
       rest = rest.slice(1)
       past()
+      if (rest[0] === 'sync') return true
     }
     // yarn with no subcommand installs.
     if (head === 'yarn' && rest.length === 0) return true
@@ -918,12 +1044,18 @@ export function classifyShell(command: string, description: string, setup: Setup
   const lines = segments(read, false, !powershell, powershell).map(words => own(words)).filter(words => words.length > 0)
   const label = description.trim() || (lines[0] !== undefined && texts.has(lines[0]) ? 'shell' : nameOnly(lines[0]?.[0]))
   const run = lines.flatMap(words => commands(words))
-  // The search for the network reads the line a second time, cut at every bracket, and has its own count of what it follows.
-  // It can leave some commands out of the asking.
-  const reaches = (left: (words: string[]) => boolean = () => false): boolean => {
+  // The line read a second time, once and only when asked for, cut at every bracket: it has its own count of what it follows.
+  let second: string[][] | undefined
+  const everywhere = (): string[][] => {
+    if (second !== undefined) return second
     followed = 0
-    return segments(read, true, !powershell, powershell).map(words => own(words)).flatMap(words => commands(words, true)).some(words => !left(words) && isNet(words))
+    second = segments(read, true, !powershell, powershell, inner)
+      .flatMap(words => readFrom(words, [own(words)]))
+      .flatMap(words => readFrom(words, commands(words, true)))
+    return second
   }
+  // The search for the network. It can leave some commands out of the asking.
+  const reaches = (left: (words: string[]) => boolean = () => false): boolean => everywhere().some(words => !left(words) && isNet(words))
   // A name the person wrote in an option, as `name` reads a command's: in lower case on a PowerShell line.
   const written = (command: string): string => (powershell ? command.toLowerCase() : command)
   const isMemory = (words: string[]): boolean => {
@@ -961,8 +1093,10 @@ export function classifyShell(command: string, description: string, setup: Setup
   const isNeutral = (head: string): boolean => NEUTRAL_WORDS.has(head) || (powershell && PS_NEUTRAL_WORDS.has(head))
   const isFile = (head: string): boolean => FILE_WORDS.has(head) || (powershell && PS_FILE_WORDS.has(head))
   const real = run.filter(words => !isNeutral(name(words[0])))
+  // `cat $(make)` runs `make`: a command inside another's words counts as one beside it does.
+  const hidden = everywhere().filter(words => inner.has(words) && !isNeutral(name(words[0])))
   // A line with more behind it than was followed is not known to be about files alone.
-  if (!spent && !isCutShort && real.length > 0 && real.every(words => isFile(name(words[0])))) {
+  if (!spent && !isCutShort && real.length > 0 && [...real, ...hidden].every(words => isFile(name(words[0])) || placed(words) === 'files')) {
     return { station: isMemoryPath(read, setup) ? 'memory' : 'files', label }
   }
   return { station: 'shell', label }
