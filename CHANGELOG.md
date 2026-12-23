@@ -2,6 +2,18 @@
 
 What changed in each version of lot-map, newest first. To get a new version, see [Updating](README.md#updating).
 
+## 0.16.3 (2026-12-23)
+
+Seven more of the thirteen findings of the outside audit of 0.16.1, an eighth in part, and the faults found beside them. None put content into a label or changed a call: the map and the list said less than what happened, or said it wrong. Two things you may notice are marked **Changed**.
+
+- Fixed: a call that Claude waits for lost its row once 80 newer ones had come, as a long subagent makes them. The list could then say `Nothing is running.` while the call ran, and if the call failed, no mark came on its station. A running row now stays until its call ends, up to 40 of them beside the 80 newest rows; before, only a background task's row did. (#192)
+- Fixed: after a turn that long, the answer's row had no length, and neither had the answer to a turn that a background task's notification began. The length now comes from Claude Code. (#192)
+- Fixed: with `contextCost`, a call whose row had gone gave its share of the step to the calls beside it, or the share was lost. A step is now divided by the calls it answered. (#192)
+- **Changed**, and fixed: what failed was shown as done. A model request that failed, one the model refused and a compaction that failed now leave their mark on Model. A turn that ended so says `turn failed` or `the model refused` in place of `answer ready`, in all nine languages, and a background subagent that ended so is marked on Agents. What you interrupt yourself is not counted, as before. A compaction that a hook or another mod stops is still shown as done. (#192)
+- Fixed: commands that reach the network and were shown on Files or Shell. In a line handed to `bash -c`, `eval` or `env -S` as a word of several parts, which an apostrophe inside it makes: `bash -c 'grep '\''a b'\'' f; curl https://x.io'`. After a `#` or a `<<` inside `${…}` or the index of an array: `cat ${X/ #/}; curl https://x.io`. Behind a redirection to `/dev/tcp/…` or `/dev/udp/…`, where bash opens the connection itself. And under the other names of commands that were on Network already: `npm show`, `npm info`, `npm up`, `pnpm up`, `uv pip sync`, and `docker-compose pull` and `podman pull` for `docker pull`. (#193)
+- **Changed**, and fixed: a command run for the words of another, in `$(…)`, in backticks or in `<(…)`, counts for Files too. `cat $(make)` was Files and is now Shell; `cat $(ls)` stays Files. A line with `$(git rev-parse --show-toplevel)` or `$(date)` among its files is therefore on Shell. (#193)
+- Not closed: in PowerShell only `$(…)` is read so, and `Get-Content (make x)` and `Get-ChildItem | ForEach-Object { make $_ }` are still Files. Of the audit, four findings are left that it calls low, and the rarer commands that reach the network; `docker run`, `docker build` and `uv run` stay Shell, though each may fetch what it needs.
+
 ## 0.16.2 (2026-12-23)
 
 The first finding closed of an outside audit of 0.16.1. It is a vulnerability by [SECURITY.md](SECURITY.md), a label that held content, so it comes alone and first; the rest of the audit follows.
