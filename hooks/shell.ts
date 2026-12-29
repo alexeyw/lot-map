@@ -9,11 +9,11 @@ import type { Setup } from './setup'
  * so do the shell's own words that set a variable, an option or the folder. `source`, `.`, `eval`, `trap` and `alias` run code of their own and stay Shell's. */
 const FILE_WORDS = new Set(['cat', 'head', 'tail', 'sed', 'grep', 'rg', 'find', 'ls', 'wc', 'cp', 'mv', 'mkdir', 'touch', 'diff', 'cmp', 'sort', 'uniq', 'cut', 'tr', 'awk', 'tee', 'stat', 'file', 'du', 'tree', 'ln', 'basename', 'dirname', 'realpath', 'jq', 'rm', 'rmdir'])
 const NEUTRAL_WORDS = new Set(['echo', 'printf', 'cd', 'export', 'true', 'false', ':', 'set', 'pwd', 'sleep', 'which', 'test', '[', '[[', 'read', 'local', 'declare', 'typeset', 'readonly', 'unset', 'shopt', 'umask', 'pushd', 'popd', 'wait'])
-const NET_WORDS = new Set(['curl', 'wget', 'gh', 'ssh', 'scp', 'sftp', 'ftp', 'rsync', 'nc', 'ncat', 'telnet', 'ping', 'dig', 'nslookup', 'nmap', 'http', 'https', 'kubectl', 'aws', 'gcloud', 'az', 'uvx'])
+const NET_WORDS = new Set(['curl', 'wget', 'gh', 'ssh', 'scp', 'sftp', 'ftp', 'rsync', 'nc', 'ncat', 'telnet', 'ping', 'dig', 'nslookup', 'nmap', 'http', 'https', 'kubectl', 'aws', 'gcloud', 'az', 'uvx', 'socat', 'host', 'whois', 'traceroute', 'mtr', 'mosh', 'ssh-copy-id', 'ssh-keyscan', 'lftp', 'aria2c', 'yt-dlp', 'rclone', 'gsutil', 'glab', 'vercel', 'netlify', 'wrangler', 'flyctl', 'heroku', 'ansible', 'ansible-playbook', 'ansible-galaxy'])
 /** Commands that reach the network only with some of their subcommands. */
 // No prototype: a name looked up here comes from outside, and `toString` or `constructor` must find nothing.
 const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.assign(Object.create(null), {
-  git: new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'submodule update', 'remote update']),
+  git: new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'submodule update', 'submodule add', 'remote update', 'remote prune', 'lfs pull', 'lfs fetch', 'lfs push', 'lfs clone']),
   svn: new Set(['checkout', 'co', 'update', 'up', 'commit', 'ci', 'export']),
   hg: new Set(['clone', 'pull', 'push', 'incoming', 'outgoing']),
   // npm's own other names beside each, as `npm help` lists them, its misspellings aside.
@@ -25,19 +25,33 @@ const NET_SUBCOMMANDS: Record<string, ReadonlySet<string>> = Object.assign(Objec
   pipx: new Set(['install', 'upgrade', 'upgrade-all', 'run']),
   uv: new Set(['add', 'sync', 'lock', 'publish', 'tool install', 'tool run']),
   poetry: new Set(['install', 'add', 'update', 'lock', 'publish']),
-  docker: new Set(['pull', 'push', 'login']),
+  docker: new Set(['pull', 'push', 'login', 'search', 'image pull', 'image push']),
   'docker compose': new Set(['pull', 'push']),
   brew: new Set(['install', 'update', 'upgrade', 'fetch']),
-  cargo: new Set(['install', 'fetch', 'publish', 'update']),
-  go: new Set(['get', 'install', 'mod download']),
+  cargo: new Set(['install', 'add', 'fetch', 'publish', 'update', 'search']),
+  go: new Set(['get', 'install', 'mod download', 'mod tidy']),
   apt: new Set(['install', 'update', 'upgrade', 'full-upgrade', 'dist-upgrade']),
   'apt-get': new Set(['install', 'update', 'upgrade', 'dist-upgrade']),
+  apk: new Set(['add', 'update', 'upgrade', 'fetch']),
+  dnf: new Set(['install', 'update', 'upgrade', 'check-update', 'makecache', 'download']),
+  yum: new Set(['install', 'update', 'upgrade', 'check-update', 'makecache']),
   deno: new Set(['install', 'add', 'cache']),
+  gem: new Set(['install', 'update', 'fetch', 'push', 'search']),
+  bundle: new Set(['install', 'update', 'add', 'outdated']),
+  composer: new Set(['install', 'i', 'update', 'u', 'upgrade', 'require', 'r', 'create-project', 'outdated', 'global require', 'global update']),
+  dotnet: new Set(['restore', 'tool install', 'tool update', 'tool restore', 'workload install', 'workload update', 'nuget push']),
+  pod: new Set(['install', 'update', 'outdated', 'repo update', 'trunk push']),
+  flutter: new Set(['pub get', 'pub upgrade', 'pub add', 'pub outdated', 'pub publish', 'upgrade', 'precache']),
+  dart: new Set(['pub get', 'pub upgrade', 'pub add', 'pub outdated', 'pub publish']),
+  rustup: new Set(['update', 'install', 'self update', 'toolchain install', 'target add', 'component add']),
+  nvm: new Set(['install', 'ls-remote']),
   terraform: new Set(['init', 'plan', 'apply', 'destroy', 'import', 'refresh']),
   helm: new Set(['install', 'upgrade', 'pull', 'push', 'repo', 'search', 'dependency']),
   openssl: new Set(['s_client']),
   claude: new Set(['update', 'install', 'plugin install', 'plugin update', 'plugin marketplace add', 'plugin marketplace update']),
 })
+/** Clients of a database, which stands on this machine unless the line names a host or an address: `psql -h db`, `psql postgres://…`. */
+const DATABASE_WORDS = new Set(['psql', 'pg_dump', 'pg_restore', 'mysql', 'mysqldump', 'mariadb', 'redis-cli', 'mongosh'])
 /** Programs that Python runs as a module: `python -m pip install` is `pip install`. */
 const PY_MODULES = new Set(['pip', 'uv', 'pipx', 'poetry'])
 
@@ -61,6 +75,31 @@ const WRAPPERS: Record<string, { takes?: readonly string[]; skip?: number; asks?
   exec: { takes: ['-a'] },
   xargs: { takes: ['-n', '-I', '-P', '-L', '-d', '-E', '-s', '-a', '-J', '-R', '--max-args', '--max-procs', '--max-lines', '--max-chars', '--delimiter', '--eof', '--arg-file', '--process-slot-var'] },
   watch: { takes: ['-n', '--interval'] },
+  setsid: {},
+  // Its own first word is the file it locks, or its number.
+  flock: { takes: ['-w', '--timeout', '--wait', '-E', '--conflict-exit-code'], skip: 1 },
+  strace: { takes: ['-e', '-o', '-p', '-s', '-u', '-E', '-a', '-O', '-S', '-P', '-b', '-I', '-X'] },
+  busybox: {},
+  parallel: { takes: ['-j', '--jobs', '-P', '--max-procs', '-n', '--max-args', '-N', '-L', '-l', '-I', '-a', '--arg-file', '-d', '--delimiter', '-C', '--colsep', '-S', '--sshlogin', '--delay', '--timeout', '--joblog', '--results', '--retries', '--tmpdir', '--load', '--nice', '--halt', '--tagstring', '--env', '--workdir', '--wd'] },
+})
+/**
+ * Where the text stands that a command hands to a shell with a `-c` of its own: `su deploy -c 'curl x'`, and
+ * `flock lock -c 'make'`, whose `-c` comes right after the file. In `flock lock python -c '…'` it is python's. Without
+ * one, `su` opens a shell and runs nothing the line names. No such text: 0.
+ */
+function handedAt(words: string[], head: string): number {
+  if (head === 'su' || head === 'runuser') return words.findIndex(word => word === '-c' || word === '--command') + 1
+  if (head !== 'flock') return 0
+  const file = words.length - pastFlags(words.slice(1), new Set(WRAPPERS.flock?.takes)).length
+  return words[file + 1] === '-c' || words[file + 1] === '--command' ? file + 2 : 0
+}
+/** Commands with a subcommand that runs another command: `poetry run curl x`. The flags are the subcommand's own that take a word after them. */
+// No prototype: a name looked up here comes from outside, and `toString` or `constructor` must find nothing.
+const RUNS_ANOTHER: Record<string, { by: string; takes: ReadonlySet<string> }> = Object.assign(Object.create(null), {
+  poetry: { by: 'run', takes: new Set() },
+  pipenv: { by: 'run', takes: new Set() },
+  bundle: { by: 'exec', takes: new Set(['--gemfile']) },
+  uv: { by: 'run', takes: new Set(['--with', '--with-editable', '--with-requirements', '--python', '-p', '--extra', '--group', '--only-group', '--no-group', '--env-file', '--directory', '--project', '--package', '--index', '--default-index', '--index-url', '--extra-index-url', '--find-links', '-f', '--cache-dir', '--config-file']) },
 })
 /** A word that sets a variable before a command: `NAME=…`, `NAME+=…`, `NAME[i]=…`. Its value is no command and no name. */
 const ASSIGNMENT = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/
@@ -179,9 +218,12 @@ function splitString(words: string[], takes: readonly string[]): string[] | unde
 function unwrapped(words: string[], name: (word?: string) => string): string[] {
   let rest = words
   for (let depth = 0; depth < 6; depth++) {
-    const wrapper = WRAPPERS[name(rest[0])]
+    const head = name(rest[0])
+    const text = handedAt(rest, head)
+    if (text > 0 && rest[text] !== undefined) return ['sh', '-c', ...rest.slice(text)]
+    const wrapper = WRAPPERS[head]
     if (wrapper === undefined) break
-    const handed = name(rest[0]) === 'env' ? splitString(rest, wrapper.takes ?? []) : undefined
+    const handed = head === 'env' ? splitString(rest, wrapper.takes ?? []) : undefined
     if (handed !== undefined) {
       rest = handed.slice(start(handed))
       continue
@@ -189,6 +231,8 @@ function unwrapped(words: string[], name: (word?: string) => string): string[] {
     if (wrapper.asks?.some(flag => rest[1] === flag) === true) break
     rest = pastFlags(rest.slice(1), new Set(wrapper.takes ?? []))
     rest = rest.slice(start(rest) + (wrapper.skip ?? 0))
+    // `parallel 'curl {}' ::: a b`: a command written as one word is a line for a shell.
+    if (head === 'parallel' && /^["'].*\s/.test(rest[0] ?? '')) return ['sh', '-c', ...rest]
   }
   return rest
 }
@@ -213,20 +257,20 @@ const RUNNERS = new Set(['python', 'python3', 'bash', 'sh', 'zsh', 'node'])
 /** Shells that run a line handed to them with `-c`: the commands of that line are the ones that count. */
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
 /** Words of a shell construct that stand before a command: `do curl x` is curl. */
-const BEFORE_A_COMMAND = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{'])
+const BEFORE_A_COMMAND = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'coproc'])
 /** Words that open or close a construct and run nothing themselves: `for u in a b`, `done`, `fi`. */
 const NO_COMMAND = new Set(['for', 'select', 'case', 'function', 'done', 'fi', 'esac', '}'])
 /**
  * Programs known by name beside the ones above, for the label of a line the model wrote no description for. They
  * say nothing of the station: they are here only so that `make test` is labelled `make`.
  */
-const COMMON_WORDS = new Set(['bunx', 'pwsh', 'powershell', 'make', 'cmake', 'ninja', 'gradle', 'gradlew', 'mvn', 'ant', 'bazel', 'npx', 'tsc', 'vite', 'jest', 'vitest', 'eslint', 'prettier', 'pytest', 'tox', 'ruff', 'mypy', 'black', 'rustc', 'gcc', 'clang', 'java', 'javac', 'kotlinc', 'swift', 'swiftc', 'xcodebuild', 'dotnet', 'ruby', 'perl', 'php', 'lua', 'Rscript', 'claude', 'code', 'open', 'ps', 'kill', 'pkill', 'date', 'chmod', 'chown', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'xz', 'sqlite3', 'psql', 'mysql', 'redis-cli', 'ffmpeg', 'ffprobe', 'magick', 'pandoc', 'man', 'less', 'more', 'history', 'uname', 'whoami', 'id', 'hostname', 'df', 'free', 'top', 'lsof', 'launchctl', 'systemctl', 'journalctl', 'crontab', 'adb', 'emulator', 'xcrun', 'pod', 'flutter', 'dart', 'bundle', 'rake', 'gem', 'composer', 'tmux', 'screen', 'podman', 'docker-compose', 'source', 'eval', 'trap', 'alias', 'type', 'hash', 'jobs', 'fg', 'bg', 'exit', 'return', 'shift', 'getopts', 'ulimit', 'seq', 'yes', 'xxd', 'od', 'base64', 'shasum', 'sha256sum', 'md5', 'md5sum', 'openssl', 'gpg', 'patch', 'column', 'paste', 'join', 'comm', 'fold', 'nl', 'rev', 'tac', 'split', 'expr', 'bc', 'envsubst', 'mktemp', 'pbcopy', 'pbpaste', 'osascript', 'defaults', 'say', 'node', 'deno', 'bun'])
+const COMMON_WORDS = new Set(['bunx', 'pwsh', 'powershell', 'make', 'cmake', 'ninja', 'gradle', 'gradlew', 'mvn', 'ant', 'bazel', 'npx', 'tsc', 'vite', 'jest', 'vitest', 'eslint', 'prettier', 'pytest', 'tox', 'ruff', 'mypy', 'black', 'rustc', 'gcc', 'clang', 'java', 'javac', 'kotlinc', 'swift', 'swiftc', 'xcodebuild', 'ruby', 'perl', 'php', 'lua', 'Rscript', 'claude', 'code', 'open', 'ps', 'kill', 'pkill', 'date', 'chmod', 'chown', 'tar', 'zip', 'unzip', 'gzip', 'gunzip', 'xz', 'sqlite3', 'ffmpeg', 'ffprobe', 'magick', 'pandoc', 'man', 'less', 'more', 'history', 'uname', 'whoami', 'id', 'hostname', 'df', 'free', 'top', 'lsof', 'launchctl', 'systemctl', 'journalctl', 'crontab', 'adb', 'emulator', 'xcrun', 'rake', 'tmux', 'screen', 'podman', 'su', 'runuser', 'pipenv', 'pacman', 'docker-compose', 'source', 'eval', 'trap', 'alias', 'type', 'hash', 'jobs', 'fg', 'bg', 'exit', 'return', 'shift', 'getopts', 'ulimit', 'seq', 'yes', 'xxd', 'od', 'base64', 'shasum', 'sha256sum', 'md5', 'md5sum', 'openssl', 'gpg', 'patch', 'column', 'paste', 'join', 'comm', 'fold', 'nl', 'rev', 'tac', 'split', 'expr', 'bc', 'envsubst', 'mktemp', 'pbcopy', 'pbpaste', 'osascript', 'defaults', 'say', 'node', 'deno', 'bun'])
 /**
  * Every command the mod knows by name. With no description a line's label is one of these, one the person named in
  * the options, or the word `shell`: a word that got to the head of a command by a misreading of the line is then never
  * shown, whatever it is.
  */
-const KNOWN_WORDS = new Set([...FILE_WORDS, ...NEUTRAL_WORDS, ...NET_WORDS, ...Object.keys(NET_SUBCOMMANDS), ...Object.keys(WRAPPERS), ...RUNNERS, ...SHELLS, ...COMMON_WORDS])
+const KNOWN_WORDS = new Set([...FILE_WORDS, ...NEUTRAL_WORDS, ...NET_WORDS, ...Object.keys(NET_SUBCOMMANDS), ...DATABASE_WORDS, ...Object.keys(WRAPPERS), ...RUNNERS, ...SHELLS, ...COMMON_WORDS])
 /** How much of a command line is read. A longer one is a script written inline, and what counts stands at its start. */
 const READ = 8000
 /**
@@ -993,6 +1037,11 @@ export function classifyShell(command: string, description: string, setup: Setup
       if (rest[0] === 'container') rest = rest.slice(1)
       if (rest[0] === 'exec' || rest[0] === 'run') all.push(...commands(insideContainer(rest.slice(1)), deep, depth + 1))
     }
+    const runs = RUNS_ANOTHER[head]
+    if (runs !== undefined && depth < 3) {
+      const rest = pastFlags(outer.slice(1), BEFORE_SUBCOMMAND[head] ?? NO_FLAGS)
+      if (rest[0] === runs.by) all.push(...commands(pastFlags(rest.slice(1), runs.takes), deep, depth + 1))
+    }
     return all.filter(c => c.length > 0)
   }
   /** Whether a command reaches the network: by its name, or by its name and subcommand. */
@@ -1019,16 +1068,30 @@ export function classifyShell(command: string, description: string, setup: Setup
       past()
       if (rest[0] === 'sync') return true
     }
-    // yarn with no subcommand installs.
-    if (head === 'yarn' && rest.length === 0) return true
-    if (head === 'git') rest = pastFlags(rest, GIT_TAKES)
+    // yarn and bundle with no subcommand install.
+    if ((head === 'yarn' || head === 'bundle') && rest.length === 0) return true
+    if (head === 'git') {
+      rest = pastFlags(rest, GIT_TAKES)
+      // Asked about one remote, git asks that remote, unless told not to; with none named it lists what it knows.
+      if (rest[0] === 'remote' && rest[1] === 'show') return rest.slice(2).some(w => !w.startsWith('-')) && !rest.includes('-n')
+      if (rest[0] === 'archive') return rest.some(w => /^--remote(?:=|$)/.test(w))
+    }
+    if (DATABASE_WORDS.has(head)) return rest.some(w => /^(?:-h|--host(?:=|$)|["']?[a-z][a-z+]*:\/\/)/.test(w))
+    // Its flags are its subcommands: `-S x` installs and `-Syu` updates, while `-Ss`, `-Si` and the like read what is here.
+    if (head === 'pacman') return rest.some(w => w === '--sync' || /^-S[a-z]*y|^-S[^silgcp]*$/.test(w))
     if (head === 'docker') {
       rest = pastFlags(rest, DOCKER_TAKES)
       if (rest[0] === 'compose') [head, rest] = ['docker compose', pastFlags(rest.slice(1), DOCKER_TAKES)]
+      if (rest[0] === 'container') rest = rest.slice(1)
     }
     // A command that runs a package by its name fetches the package when it is not here, and the line does not say
-    // whether it is: Network, unless the command is told not to fetch.
+    // whether it is: Network, unless the command is told not to fetch. `docker run` is not one of them: the image is
+    // mostly one built here, and what counts is the command in the container. Nor is a build of the project here,
+    // `docker build`, `cargo build` or `uv run x.py`, though it may fetch what is missing.
     if (head === 'npx' || head === 'bunx') return !rest.some(w => w === '--no-install' || w === '--no' || w === '--offline')
+    // Told to fetch the image whatever is here: `docker run --pull always x`, `docker build --pull .`.
+    if (head.startsWith('docker') && rest.some((w, i) => /^--pull=(?:always|true)$/.test(w) || (w === '--pull' && (rest[0] === 'build' || rest[i + 1] === 'always')))) return true
+    if (head === 'uv' && rest[0] === 'run') return rest.some(w => /^--with(?:-requirements)?(?:=|$)/.test(w)) && !rest.includes('--offline')
     // `go run` with a version and `deno run` with an address fetch what they run; with a file that is here they do not.
     if (head === 'go' && rest[0] === 'run') return rest.slice(1).some(w => !/^[-./]/.test(w) && /.@[\w.-]+$/.test(w))
     if (head === 'deno' && rest[0] === 'run') return rest.slice(1).some(w => /^["']?(?:https?:|npm:|jsr:)/.test(w))
